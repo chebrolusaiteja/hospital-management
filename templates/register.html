@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
+  {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 </head>
 <body>
   <div id="toast-container"></div>
@@ -38,6 +39,7 @@
         <input type="email" id="r-email" placeholder="Email Address (used to sign in)" required />
         <input type="text" id="r-user" class="hidden" placeholder="Choose Username" />
         <input type="password" id="r-pass" placeholder="Choose Password" required />
+        {% if turnstile_site_key %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="signup"></div>{% endif %}
         <button type="submit" class="btn primary" id="reg-btn">Create Patient Account</button>
       </form>
       <p class="muted" style="margin-top:16px;">Already have an account? <a href="/login">Sign in →</a></p>
@@ -76,6 +78,7 @@
             email: $("#r-email").value,
             username: selectedRole === "Patient" ? $("#r-email").value : $("#r-user").value,
             password: $("#r-pass").value,
+            cf_turnstile_response: document.querySelector('[name="cf-turnstile-response"]')?.value || "",
           }),
         });
         toast(res.message);

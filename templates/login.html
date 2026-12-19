@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/style.css" />
+  {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 </head>
 <body>
   <div id="toast-container"></div>
@@ -82,19 +83,25 @@
     });
     syncRoleUI();
 
+    const TURNSTILE_SITE_KEY = "{{ turnstile_site_key }}";
     $("#forgot-link").onclick = (e) => {
       e.preventDefault();
       openModal("Reset Password via Email", `
         <form id="fp-form" class="modal-form">
           <p class="muted">Enter your registered email address or username. We'll send a 15-minute reset link.</p>
           <input id="fp-email" type="text" placeholder="Email or Username" required />
+          ${TURNSTILE_SITE_KEY ? `<div id="fp-turnstile"></div>` : ""}
           <button type="submit" class="btn primary">Send Reset Link</button>
         </form>
       `);
+      if (TURNSTILE_SITE_KEY && window.turnstile) {
+        window.turnstile.render("#fp-turnstile", { sitekey: TURNSTILE_SITE_KEY, action: "forgot_password" });
+      }
       $("#fp-form").onsubmit = async (ev) => {
         ev.preventDefault();
         try {
-          const res = await api("/api/forgot-password", { method: "POST", body: JSON.stringify({ email: $("#fp-email").value }) });
+          const token = document.querySelector('#fp-form [name="cf-turnstile-response"]')?.value || "";
+          const res = await api("/api/forgot-password", { method: "POST", body: JSON.stringify({ email: $("#fp-email").value, cf_turnstile_response: token }) });
           $("#modal-overlay").classList.add("hidden");
           toast(res.message);
         } catch (err) { toast(err.message, true); }

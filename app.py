@@ -7,6 +7,7 @@ import secrets
 import smtplib
 import subprocess
 import time
+import urllib.parse
 import urllib.request
 from email.message import EmailMessage
 from collections import defaultdict
@@ -59,7 +60,31 @@ def get_csrf_token():
 
 @app.context_processor
 def inject_csrf():
-    return {"csrf_token": get_csrf_token()}
+    return {
+        "csrf_token": get_csrf_token(),
+        "turnstile_site_key": os.environ.get("TURNSTILE_SITE_KEY", "").strip(),
+    }
+
+
+def verify_turnstile(token, expected_action):
+    secret = os.environ.get("TURNSTILE_SECRET_KEY", "").strip()
+    if not secret:
+        return True
+    if not token or len(token) > 2048:
+        return False
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+    data = urllib.parse.urlencode({"secret": secret, "response": token, "remoteip": ip}).encode("utf-8")
+    req = urllib.request.Request("https://challenges.cloudflare.com/turnstile/v0/siteverify", data=data, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        if not res.get("success"):
+            return False
+        if res.get("action") and res.get("action") != expected_action:
+            return False
+        return True
+    except Exception:
+        return False
 
 
 @app.before_request
@@ -381,6 +406,8 @@ def register():
     if is_rate_limited("register", limit=10, window=60):
         return jsonify({"error": "Too many registration attempts. Please wait a minute."}), 429
     d = request.get_json(force=True)
+    if not verify_turnstile(d.get("cf_turnstile_response", ""), "signup"):
+        return jsonify({"error": "Bot verification failed. Please complete the Turnstile check."}), 403
     role = d.get("role", "Patient")
     email = d.get("email", "").strip().lower()
     username = d.get("username", "").strip() or email
@@ -511,6 +538,8 @@ def forgot_password():
     if not (has_resend or has_smtp):
         return jsonify({"error": "Email delivery is not configured on this server. Please contact Admin to reset your password."}), 503
     d = request.get_json(force=True)
+    if not verify_turnstile(d.get("cf_turnstile_response", ""), "forgot_password"):
+        return jsonify({"error": "Bot verification failed. Please complete the Turnstile check."}), 403
     identifier = d.get("email", "").strip()
     if not identifier:
         return jsonify({"error": "Email or username is required"}), 400
