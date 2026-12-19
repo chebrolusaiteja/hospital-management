@@ -203,6 +203,10 @@
         <input type="text" id="pp-phone" placeholder="Phone" />
         <label for="pp-disease" class="muted">Primary Health Concern</label>
         <input type="text" id="pp-disease" placeholder="Primary Health Concern" required />
+        <label for="pp-blood" class="muted">Blood Group</label>
+        <input type="text" id="pp-blood" placeholder="e.g. O+, A+, B-" />
+        <label for="pp-allergies" class="muted">Known Allergies</label>
+        <input type="text" id="pp-allergies" placeholder="e.g. Penicillin, Peanuts, None" />
         <button type="submit" class="btn primary">Update Profile</button>
       </form>
     </div>
@@ -319,6 +323,8 @@
       $("#pp-age").value = p.age;
       $("#pp-phone").value = p.phone || "";
       $("#pp-disease").value = p.disease;
+      $("#pp-blood").value = p.blood_group || "";
+      $("#pp-allergies").value = p.allergies || "";
       const latest = data.appointments[0];
       const cFee = latest ? Number(latest.consultation_fee ?? 50).toFixed(2) : "50.00";
       const lFee = latest ? Number(latest.lab_fee ?? 0).toFixed(2) : "0.00";
@@ -326,6 +332,7 @@
       $("#pa-card").innerHTML = `
         <p><strong>Patient ID:</strong> #${p.id}</p>
         <p><strong>Name:</strong> ${esc(p.name)} (${p.age} yrs, ${esc(p.gender)})</p>
+        <p><strong>Blood Group:</strong> ${esc(p.blood_group || "Not set")} · <strong>Allergies:</strong> ${esc(p.allergies || "None")}</p>
         <p><strong>Phone:</strong> ${esc(p.phone || "N/A")}</p>
         <p><strong>Primary Concern:</strong> ${esc(p.disease)}</p>
         <hr style="border:none;border-top:1px solid var(--border);margin:10px 0;"/>
@@ -343,6 +350,7 @@
         <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span></td>
         <td>
           ${esc(a.notes || "")}
+          ${a.vitals ? `<br/><strong>Vitals:</strong> ${esc(a.vitals)}` : ""}
           ${a.diagnosis ? `<br/><strong>Dx:</strong> ${esc(a.diagnosis)}` : ""}
           ${a.prescription ? `<br/><strong>Rx:</strong> ${esc(a.prescription)}` : ""}
           ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}${a.lab_result ? ` → <em>${esc(a.lab_result)}</em>` : ""}` : ""}
@@ -469,7 +477,7 @@
 
   $("#prof-form").onsubmit = async (e) => {
     e.preventDefault();
-    await api("/api/patient/profile", { method: "PUT", body: JSON.stringify({ age: $("#pp-age").value, phone: $("#pp-phone").value, disease: $("#pp-disease").value }) });
+    await api("/api/patient/profile", { method: "PUT", body: JSON.stringify({ age: $("#pp-age").value, phone: $("#pp-phone").value, disease: $("#pp-disease").value, blood_group: $("#pp-blood").value, allergies: $("#pp-allergies").value }) });
     toast("Profile updated");
     loadPatientPortal();
   };

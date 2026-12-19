@@ -9,6 +9,7 @@
 <button class="nav-btn" data-panel="routing">Appointment Routing <span id="badge-routes" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="approvals">Staff Approvals <span id="badge-apps" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="beds">Beds &amp; Wards</button>
+<button class="nav-btn" data-panel="inventory">Pharmacy Inventory</button>
 <button class="nav-btn" data-panel="doctors">Doctors</button>
 <button class="nav-btn" data-panel="patients">Patients</button>
 <button class="nav-btn" data-panel="receptionists">Receptionists</button>
@@ -25,6 +26,8 @@
     <div class="card"><h3>Revenue Collected</h3><p id="st-revenue" class="stat-num">$0</p></div>
     <div class="card"><h3>Occupied Beds</h3><p id="st-beds" class="stat-num">0</p></div>
     <div class="card"><h3>Active Emergencies</h3><p id="st-emergencies" class="stat-num">0</p></div>
+    <div class="card"><h3>Unpaid Balance</h3><p id="st-unpaid" class="stat-num">$0</p></div>
+    <div class="card"><h3>Low Stock Meds</h3><p id="st-lowstock" class="stat-num">0</p></div>
   </div>
   <div class="card row-between">
     <strong>Export Hospital Reports</strong>
@@ -138,6 +141,28 @@
     <table>
       <thead><tr><th>ID</th><th>Full Name</th><th>Username</th><th>Phone</th><th>Status</th><th>Action</th></tr></thead>
       <tbody id="rec-list-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Pharmacy Inventory -->
+<section id="panel-inventory" class="panel">
+  <div class="card">
+    <h3>Add or Update Medicine Stock</h3>
+    <form id="inv-form" class="form-row">
+      <input type="text" id="inv-name" placeholder="Medicine Name (e.g. Paracetamol 500mg)" style="flex:1;min-width:200px;" required />
+      <input type="text" id="inv-cat" placeholder="Category (e.g. Analgesic)" />
+      <input type="number" id="inv-stock" placeholder="Stock Qty" min="0" required />
+      <input type="text" id="inv-unit" placeholder="Unit (tabs/vials)" value="tabs" />
+      <input type="number" id="inv-reorder" placeholder="Reorder Level" value="20" min="1" />
+      <button type="submit" class="btn primary">Save Medicine</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Pharmacy &amp; Medicine Inventory</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Medicine</th><th>Category</th><th>Stock</th><th>Reorder Level</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody id="inv-body"></tbody>
     </table>
   </div>
 </section>
@@ -414,9 +439,42 @@
   $("#a-search").oninput = loadAppts;
   $("#p-search").oninput = loadPatients;
 
+  async function loadInventory() {
+    const rows = await api("/api/admin/inventory");
+    $("#inv-body").innerHTML = rows.map((m) => `
+      <tr>
+        <td class="tabular">#${m.id}</td>
+        <td><strong>${esc(m.name)}</strong></td>
+        <td>${esc(m.category)}</td>
+        <td class="tabular">${m.stock} ${esc(m.unit)}</td>
+        <td class="tabular">${m.reorder_level} ${esc(m.unit)}</td>
+        <td>${m.stock <= m.reorder_level ? '<span class="badge err">Low Stock</span>' : '<span class="badge ok">In Stock</span>'}</td>
+        <td class="form-row">
+          <button class="btn" onclick="restockMed(${m.id}, ${m.stock + 50})">+50</button>
+          <button class="btn danger" onclick="delMed(${m.id})">Delete</button>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="7" class="muted">No medicines in inventory yet.</td></tr>`;
+  }
+  window.restockMed = async (id, qty) => { await api(`/api/admin/inventory/${id}`, { method: "PATCH", body: JSON.stringify({ stock: qty }) }); toast("Stock updated"); loadAll(); };
+  window.delMed = async (id) => { await api(`/api/admin/inventory/${id}`, { method: "DELETE" }); toast("Medicine removed"); loadAll(); };
+  $("#inv-form").onsubmit = async (e) => {
+    e.preventDefault();
+    await api("/api/admin/inventory", { method: "POST", body: JSON.stringify({ name: $("#inv-name").value, category: $("#inv-cat").value || "General", stock: $("#inv-stock").value, unit: $("#inv-unit").value || "tabs", reorder_level: $("#inv-reorder").value || 20 }) });
+    e.target.reset();
+    toast("Medicine saved");
+    loadAll();
+  };
+
+  async function loadAnalytics() {
+    const an = await api("/api/admin/analytics");
+    $("#st-unpaid").textContent = `$${Number(an.unpaid_balance || 0).toFixed(2)}`;
+    $("#st-lowstock").textContent = an.low_stock_count || 0;
+  }
+
   async function loadAll() {
     await Promise.all([loadDoctors(), loadPatients()]);
-    await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadReceptionists()]);
+    await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadReceptionists(), loadInventory(), loadAnalytics()]);
   }
   loadAll();
 </script>

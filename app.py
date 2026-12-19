@@ -223,6 +223,21 @@ def init_db():
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_fee NUMERIC(10,2) DEFAULT 0.00;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS fee NUMERIC(10,2) DEFAULT 50.00;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS paid BOOLEAN DEFAULT FALSE;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS vitals TEXT DEFAULT '';
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS blood_group VARCHAR(16) DEFAULT '';
+        ALTER TABLE patients ADD COLUMN IF NOT EXISTS allergies TEXT DEFAULT '';
+        ALTER TABLE doctors ADD COLUMN IF NOT EXISTS daily_limit INTEGER DEFAULT 20;
+        ALTER TABLE doctors ADD COLUMN IF NOT EXISTS schedule_notes TEXT DEFAULT '';
+
+        CREATE TABLE IF NOT EXISTS pharmacy_inventory (
+            id SERIAL PRIMARY KEY,
+            name VARCHAR(120) UNIQUE NOT NULL,
+            category VARCHAR(64) DEFAULT 'General',
+            stock INTEGER DEFAULT 0,
+            unit VARCHAR(32) DEFAULT 'tabs',
+            reorder_level INTEGER DEFAULT 20,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -784,6 +799,80 @@ def update_bed(bid):
     return jsonify(row)
 
 
+@app.route("/api/admin/analytics")
+@login_required(roles=["Admin"])
+def admin_analytics():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT COALESCE(SUM(fee), 0) AS total_revenue FROM appointments WHERE paid = TRUE")
+    total_revenue = float(cur.fetchone()["total_revenue"])
+    cur.execute("SELECT COALESCE(SUM(fee), 0) AS unpaid_balance FROM appointments WHERE paid = FALSE AND status != 'Cancelled'")
+    unpaid_balance = float(cur.fetchone()["unpaid_balance"])
+    cur.execute("""
+        SELECT COALESCE(d.specialization, 'Unassigned') AS department, COUNT(*) AS visits
+        FROM appointments a
+        LEFT JOIN doctors d ON a.doctor_id = d.id
+        GROUP BY COALESCE(d.specialization, 'Unassigned')
+        ORDER BY visits DESC
+    """)
+    dept_breakdown = cur.fetchall()
+    cur.execute("SELECT COUNT(*) AS low_stock FROM pharmacy_inventory WHERE stock <= reorder_level")
+    low_stock = cur.fetchone()["low_stock"]
+    cur.close()
+    conn.close()
+    return jsonify({
+        "total_revenue": total_revenue,
+        "unpaid_balance": unpaid_balance,
+        "dept_breakdown": dept_breakdown,
+        "low_stock_count": low_stock,
+    })
+
+
+@app.route("/api/admin/inventory", methods=["GET", "POST"])
+@login_required(roles=["Admin"])
+def admin_inventory():
+    conn = get_db()
+    cur = conn.cursor()
+    if request.method == "POST":
+        d = request.get_json(force=True)
+        name = (d.get("name") or "").strip()
+        if not name:
+            cur.close(); conn.close()
+            return jsonify({"error": "Medicine name is required"}), 400
+        cur.execute(
+            "INSERT INTO pharmacy_inventory (name, category, stock, unit, reorder_level) VALUES (%s, %s, %s, %s, %s) ON CONFLICT (name) DO UPDATE SET stock = EXCLUDED.stock, category = EXCLUDED.category, unit = EXCLUDED.unit, reorder_level = EXCLUDED.reorder_level, updated_at = CURRENT_TIMESTAMP RETURNING *",
+            (name, d.get("category", "General"), int(d.get("stock") or 0), d.get("unit", "tabs"), int(d.get("reorder_level") or 20)),
+        )
+        row = cur.fetchone()
+        conn.commit()
+        cur.close(); conn.close()
+        return jsonify(row), 201
+    cur.execute("SELECT * FROM pharmacy_inventory ORDER BY (stock <= reorder_level) DESC, name ASC")
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/inventory/<int:iid>", methods=["PATCH", "DELETE"])
+@login_required(roles=["Admin"])
+def admin_inventory_item(iid):
+    conn = get_db()
+    cur = conn.cursor()
+    if request.method == "DELETE":
+        cur.execute("DELETE FROM pharmacy_inventory WHERE id = %s RETURNING id", (iid,))
+        row = cur.fetchone()
+        conn.commit(); cur.close(); conn.close()
+        return jsonify({"deleted": bool(row)}), 200 if row else 404
+    d = request.get_json(force=True)
+    cur.execute(
+        "UPDATE pharmacy_inventory SET stock = %s, updated_at = CURRENT_TIMESTAMP WHERE id = %s RETURNING *",
+        (max(0, int(d.get("stock") or 0)), iid),
+    )
+    row = cur.fetchone()
+    conn.commit(); cur.close(); conn.close()
+    return jsonify(row or {"error": "Not found"}), 200 if row else 404
+
+
 @app.route("/api/admin/audit", methods=["GET"])
 @login_required(roles=["Admin"])
 def get_audit_logs():
@@ -1045,16 +1134,44 @@ def doctor_me():
     cur.execute("SELECT * FROM doctors WHERE id = %s", (did,))
     doc = cur.fetchone()
     cur.execute("""
-        SELECT a.*, p.name AS patient_name, p.age, p.gender, p.disease, p.phone
+        SELECT a.*, p.name AS patient_name, p.age, p.gender, p.disease, p.phone, p.blood_group, p.allergies
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
         WHERE a.doctor_id = %s
         ORDER BY a.appointment_date DESC, a.id DESC
     """, (did,))
     appts = cur.fetchall()
+    cur.execute("""
+        SELECT b.id, b.ward, b.bed_number, p.id AS patient_id, p.name AS patient_name, p.disease
+        FROM beds b
+        JOIN patients p ON b.patient_id = p.id
+        WHERE b.status = 'Occupied'
+        ORDER BY b.ward ASC, b.bed_number ASC
+    """)
+    admitted_patients = cur.fetchall()
     cur.close()
     conn.close()
-    return jsonify({"doctor": doc, "appointments": appts})
+    return jsonify({"doctor": doc, "appointments": appts, "admitted_patients": admitted_patients})
+
+
+@app.route("/api/doctor/schedule", methods=["PATCH"])
+@login_required(roles=["Doctor"])
+def update_doctor_schedule():
+    did = session["user"].get("doctor_id")
+    d = request.get_json(force=True)
+    limit_val = max(1, min(100, int(d.get("daily_limit") or 20)))
+    notes_val = (d.get("schedule_notes") or "").strip()
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE doctors SET daily_limit = %s, schedule_notes = %s WHERE id = %s RETURNING *",
+        (limit_val, notes_val, did),
+    )
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row)
 
 
 @app.route("/api/doctor/appointments/<int:aid>/clinical", methods=["PATCH"])
@@ -1065,10 +1182,10 @@ def save_clinical_notes(aid):
     cur = conn.cursor()
     cur.execute("""
         UPDATE appointments
-        SET diagnosis = %s, prescription = %s, lab_test = %s, lab_result = %s, status = 'Completed'
+        SET diagnosis = %s, prescription = %s, lab_test = %s, lab_result = %s, vitals = %s, status = 'Completed'
         WHERE id = %s AND doctor_id = %s
         RETURNING *
-    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), aid, session["user"].get("doctor_id")))
+    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), d.get("vitals", ""), aid, session["user"].get("doctor_id")))
     row = cur.fetchone()
     conn.commit()
     cur.close()
@@ -1165,8 +1282,8 @@ def update_patient_profile():
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
-        "UPDATE patients SET age=%s, phone=%s, disease=%s WHERE id=%s RETURNING *",
-        (parse_age(d["age"]), d.get("phone", ""), d.get("disease", ""), pid),
+        "UPDATE patients SET age=%s, phone=%s, disease=%s, blood_group=%s, allergies=%s WHERE id=%s RETURNING *",
+        (parse_age(d["age"]), d.get("phone", ""), d.get("disease", ""), d.get("blood_group", ""), d.get("allergies", ""), pid),
     )
     row = cur.fetchone()
     conn.commit()
