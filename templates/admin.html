@@ -254,6 +254,7 @@
         <td class="form-row">
           <select id="bed-p-${b.id}">${patOpts}</select>
           <button class="btn primary" onclick="assignBed(${b.id})">Update</button>
+          ${b.status === "Available" ? `<button class="btn danger" onclick="delBed(${b.id})">Delete</button>` : ""}
         </td>
       </tr>
     `).join("");
@@ -277,6 +278,13 @@
     await api(`/api/admin/beds/${bid}`, { method: "PATCH", body: JSON.stringify({ patient_id: $(`#bed-p-${bid}`).value || null }) });
     toast("Bed updated");
     loadAll();
+  };
+  window.delBed = async (bid) => {
+    try {
+      await api(`/api/admin/beds/${bid}`, { method: "DELETE" });
+      toast("Bed deleted");
+      loadAll();
+    } catch (err) { toast(err.message, true); }
   };
   window.routeAppt = async (id) => {
     await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rt-${id}`).value }) });

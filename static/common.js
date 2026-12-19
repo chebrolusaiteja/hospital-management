@@ -10,8 +10,9 @@ function toast(msg, isError = false) {
 }
 
 async function api(url, opts = {}) {
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
   const res = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-CSRFToken": csrf, ...(opts.headers || {}) },
     ...opts,
   });
   const data = await res.json();

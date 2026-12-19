@@ -2,7 +2,11 @@ import csv
 import io
 import json
 import os
+import secrets
 import subprocess
+import time
+from collections import defaultdict
+from contextlib import contextmanager
 from functools import wraps
 from flask import Flask, Response, jsonify, redirect, render_template, request, session
 import psycopg2
@@ -17,12 +21,66 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 DATABASE_URL = os.environ.get("DATABASE_URL")
 C_BINARY = os.path.join(os.path.dirname(__file__), "hospital.exe" if os.name == "nt" else "hospital")
 ROLE_HOME = {"Admin": "/admin", "Doctor": "/doctor", "Patient": "/patient", "Receptionist": "/receptionist"}
+_RATE_BUCKETS = defaultdict(list)
 
 
 def get_db():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL environment variable is not set")
     return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+
+
+@contextmanager
+def db_cursor(commit=False):
+    conn = get_db()
+    cur = conn.cursor()
+    try:
+        yield conn, cur
+        if commit:
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        cur.close()
+        conn.close()
+
+
+def get_csrf_token():
+    if "_csrf_token" not in session:
+        session["_csrf_token"] = secrets.token_hex(32)
+    return session["_csrf_token"]
+
+
+@app.context_processor
+def inject_csrf():
+    return {"csrf_token": get_csrf_token()}
+
+
+@app.before_request
+def verify_csrf():
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/"):
+        expected = session.get("_csrf_token")
+        provided = request.headers.get("X-CSRFToken")
+        if not expected or not provided or not secrets.compare_digest(expected, provided):
+            return jsonify({"error": "Invalid or missing CSRF token"}), 403
+
+
+def is_rate_limited(bucket_key, limit=10, window=60):
+    now = time.time()
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    key = f"{bucket_key}:{ip}"
+    _RATE_BUCKETS[key] = [t for t in _RATE_BUCKETS[key] if now - t < window]
+    if len(_RATE_BUCKETS[key]) >= limit:
+        return True
+    _RATE_BUCKETS[key].append(now)
+    return False
+
+
+@app.errorhandler(ValueError)
+@app.errorhandler(KeyError)
+def handle_bad_input(err):
+    return jsonify({"error": f"Invalid input: {err}"}), 400
 
 
 def log_audit(cur, actor, action):
@@ -231,6 +289,8 @@ def receptionist_page():
 # ---------- Auth & Registration ----------
 @app.route("/api/login", methods=["POST"])
 def login():
+    if is_rate_limited("login", limit=10, window=60):
+        return jsonify({"error": "Too many login attempts. Please wait a minute."}), 429
     d = request.get_json(force=True)
     username = d.get("username", "").strip()
     password = d.get("password", "")
@@ -262,6 +322,8 @@ def login():
 
 @app.route("/api/register", methods=["POST"])
 def register():
+    if is_rate_limited("register", limit=10, window=60):
+        return jsonify({"error": "Too many registration attempts. Please wait a minute."}), 429
     d = request.get_json(force=True)
     role = d.get("role", "Patient")
     username = d.get("username", "").strip()
@@ -446,20 +508,32 @@ def list_beds():
     return jsonify(rows)
 
 
-@app.route("/api/admin/beds/<int:bid>", methods=["PATCH"])
+@app.route("/api/admin/beds/<int:bid>", methods=["PATCH", "DELETE"])
 @login_required(roles=["Admin", "Receptionist"])
 def update_bed(bid):
+    if request.method == "DELETE":
+        if session["user"]["role"] != "Admin":
+            return jsonify({"error": "Admin only"}), 403
+        with db_cursor(commit=True) as (conn, cur):
+            cur.execute("SELECT status, bed_number FROM beds WHERE id = %s", (bid,))
+            bed = cur.fetchone()
+            if not bed:
+                return jsonify({"error": "Bed not found"}), 404
+            if bed["status"] != "Available":
+                return jsonify({"error": "Cannot delete an occupied bed"}), 400
+            cur.execute("DELETE FROM beds WHERE id = %s", (bid,))
+            log_audit(cur, session["user"]["username"], f"Deleted bed {bed['bed_number']}")
+        return jsonify({"deleted": bid})
+
     d = request.get_json(force=True)
     pid = d.get("patient_id")
     status = "Occupied" if pid else "Available"
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("UPDATE beds SET patient_id = %s, status = %s WHERE id = %s RETURNING *", (int(pid) if pid else None, status, bid))
-    row = cur.fetchone()
-    log_audit(cur, session["user"]["username"], f"Bed #{bid} set to {status}")
-    conn.commit()
-    cur.close()
-    conn.close()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("UPDATE beds SET patient_id = %s, status = %s WHERE id = %s RETURNING *", (int(pid) if pid else None, status, bid))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Bed not found"}), 404
+        log_audit(cur, session["user"]["username"], f"Bed #{bid} set to {status}")
     return jsonify(row)
 
 
