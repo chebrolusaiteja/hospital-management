@@ -43,6 +43,16 @@
 <!-- Appointment Routing -->
 <section id="panel-routing" class="panel">
   <div class="card">
+    <h3>📅 Book Appointment Directly</h3>
+    <form id="admin-book-form" class="form-row">
+      <select id="ab-patient" aria-label="Select patient" required></select>
+      <select id="ab-doctor" aria-label="Select available doctor" required></select>
+      <input type="date" id="ab-date" required />
+      <input type="text" id="ab-notes" placeholder="Notes" />
+      <button type="submit" class="btn primary">Book</button>
+    </form>
+  </div>
+  <div class="card">
     <div class="row-between">
       <h3>🔀 Route Patient Appointments to Doctors</h3>
       <input type="search" id="a-search" placeholder="Search patient, doctor, disease..." />
@@ -210,7 +220,9 @@
   async function loadAppts() {
     const q = encodeURIComponent($("#a-search").value);
     const appts = await api(`/api/appointments?q=${q}`);
-    const docOpts = doctorsCache.map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.specialization)})</option>`).join("");
+    const docOpts = doctorsCache.map((d) => `<option value="${d.id}" ${d.available ? "" : "disabled"}>${esc(d.name)} (${esc(d.specialization)})${d.available ? "" : " [Unavailable]"}</option>`).join("");
+    $("#ab-doctor").innerHTML = doctorsCache.filter((d) => d.available).map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.specialization)})</option>`).join("");
+    $("#ab-patient").innerHTML = patientsCache.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
     $("#appts-body").innerHTML = appts.map((a) => `
       <tr>
         <td>${a.id}</td><td>${esc(a.patient_name)}</td><td>${esc(a.disease)}</td><td>${esc(a.notes || "")}</td>
@@ -385,6 +397,14 @@
       toast("Patient updated");
       loadAll();
     };
+  };
+
+  $("#admin-book-form").onsubmit = async (e) => {
+    e.preventDefault();
+    await api("/api/appointments", { method: "POST", body: JSON.stringify({ patient_id: $("#ab-patient").value, doctor_id: $("#ab-doctor").value, appointment_date: $("#ab-date").value, notes: $("#ab-notes").value }) });
+    e.target.reset();
+    toast("Appointment booked");
+    loadAll();
   };
 
   $("#add-doc-form").onsubmit = async (e) => {

@@ -391,6 +391,12 @@ def register():
     conn = get_db()
     cur = conn.cursor()
     try:
+        if email:
+            cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s)", (email,))
+            if cur.fetchone():
+                cur.close()
+                conn.close()
+                return jsonify({"error": "An account with this email already exists"}), 409
         if role == "Patient":
             cur.execute(
                 "INSERT INTO patients (name, age, gender, disease, phone) VALUES (%s, %s, %s, %s, %s) RETURNING id",
@@ -475,6 +481,8 @@ def send_reset_email(to_email, reset_url):
 def forgot_password():
     if is_rate_limited("forgot", limit=5, window=60):
         return jsonify({"error": "Too many reset requests. Please wait a minute."}), 429
+    if not (os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASS")):
+        return jsonify({"error": "Email delivery is not configured on this server. Please contact Admin to reset your password."}), 503
     d = request.get_json(force=True)
     identifier = d.get("email", "").strip()
     if not identifier:
@@ -489,13 +497,8 @@ def forgot_password():
             target_email = u["email"] or (u["username"] if "@" in u["username"] else None)
             if target_email:
                 reset_url = f"{request.host_url.rstrip('/')}/reset-password?token={raw_token}"
-                try:
-                    sent = send_reset_email(target_email, reset_url)
-                    if not sent:
-                        print(f"[SMTP not configured] Password reset link generated for {target_email}")
-                except Exception as exc:
-                    print(f"SMTP error: {exc}")
-    return jsonify({"message": "If an account with that email exists, a password reset link has been sent (requires SMTP_HOST/USER/PASS on server)."})
+                send_reset_email(target_email, reset_url)
+    return jsonify({"message": "If an account with that email exists, a password reset link has been sent."})
 
 
 @app.route("/api/reset-password", methods=["POST"])
@@ -774,6 +777,7 @@ def modify_patient(pid):
     conn = get_db()
     cur = conn.cursor()
     if request.method == "DELETE":
+        cur.execute("UPDATE beds SET patient_id = NULL, status = 'Available' WHERE patient_id = %s", (pid,))
         cur.execute("DELETE FROM patients WHERE id = %s", (pid,))
         log_audit(cur, session["user"]["username"], f"Deleted patient #{pid}")
         conn.commit()
