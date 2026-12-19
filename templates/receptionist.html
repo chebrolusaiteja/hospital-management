@@ -44,6 +44,7 @@
       <select id="wk-gender"><option>Male</option><option>Female</option><option>Other</option></select>
       <input type="text" id="wk-disease" placeholder="Symptoms / Disease" required />
       <input type="text" id="wk-phone" placeholder="Phone" />
+      <input type="email" id="wk-email" placeholder="Email (optional, sends portal setup link)" />
       <button type="submit" class="btn primary">Check In &amp; Issue Token</button>
     </form>
   </div>
@@ -183,7 +184,7 @@
     e.preventDefault();
     const res = await api("/api/receptionist/walkin", {
       method: "POST",
-      body: JSON.stringify({ name: $("#wk-name").value, age: $("#wk-age").value, gender: $("#wk-gender").value, disease: $("#wk-disease").value, phone: $("#wk-phone").value }),
+      body: JSON.stringify({ name: $("#wk-name").value, age: $("#wk-age").value, gender: $("#wk-gender").value, disease: $("#wk-disease").value, phone: $("#wk-phone").value, email: $("#wk-email").value }),
     });
     e.target.reset();
     toast(`Checked in! Issued OPD Token #${res.token}`);

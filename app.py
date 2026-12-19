@@ -621,6 +621,19 @@ def decide_application(uid):
     return jsonify({"status": decision})
 
 
+def send_setup_link(cur, user_id, target_email, subject="MediCore HMS — Set Your Password"):
+    if not target_email or not get_resend_key():
+        return False
+    raw_token = secrets.token_urlsafe(32)
+    tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    cur.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '24 hours')", (user_id, tok_hash))
+    try:
+        return send_reset_email(target_email, f"{request.host_url.rstrip('/')}/reset-password?token={raw_token}")
+    except Exception as exc:
+        print(f"Setup email error: {exc}")
+        return False
+
+
 @app.route("/api/admin/doctors", methods=["POST"])
 @login_required(roles=["Admin"])
 def admin_create_doctor():
@@ -645,22 +658,35 @@ def admin_create_doctor():
             (username, email or None, generate_password_hash(temp_pwd), name, spec, phone, doc["id"]),
         )
         uid = cur.fetchone()["id"]
-        target_email = email or (username if "@" in username else None)
-        if target_email and get_resend_key():
-            raw_token = secrets.token_urlsafe(32)
-            tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
-            cur.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '24 hours')", (uid, tok_hash))
-            try:
-                send_reset_email(target_email, f"{request.host_url.rstrip('/')}/reset-password?token={raw_token}")
-            except Exception as exc:
-                print(f"Doctor invite email error: {exc}")
+        send_setup_link(cur, uid, email or (username if "@" in username else None))
         log_audit(cur, session["user"]["username"], f"Added Doctor {name} ({spec})")
     return jsonify(doc), 201
 
 
-@app.route("/api/admin/receptionists", methods=["GET"])
+@app.route("/api/admin/receptionists", methods=["GET", "POST"])
 @login_required(roles=["Admin"])
 def list_receptionists():
+    if request.method == "POST":
+        d = request.get_json(force=True)
+        email = d.get("email", "").strip().lower()
+        name = d.get("name", "").strip()
+        phone = d.get("phone", "").strip()
+        if not email or not name:
+            return jsonify({"error": "Name and email are required"}), 400
+        temp_pwd = secrets.token_urlsafe(24)
+        with db_cursor(commit=True) as (conn, cur):
+            cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s) OR username = %s", (email, email))
+            if cur.fetchone():
+                return jsonify({"error": "An account with this email already exists"}), 409
+            cur.execute(
+                "INSERT INTO users (username, email, password_hash, role, status, full_name, phone) VALUES (%s, %s, %s, 'Receptionist', 'Approved', %s, %s) RETURNING id, username, full_name, phone, status",
+                (email, email, generate_password_hash(temp_pwd), name, phone),
+            )
+            row = cur.fetchone()
+            send_setup_link(cur, row["id"], email)
+            log_audit(cur, session["user"]["username"], f"Added Receptionist {name}")
+        return jsonify(row), 201
+
     conn = get_db()
     cur = conn.cursor()
     cur.execute("SELECT id, username, full_name, phone, status FROM users WHERE role = 'Receptionist' ORDER BY id DESC")
@@ -1150,6 +1176,7 @@ def reschedule_own_appointment(aid):
 def walkin_checkin():
     d = request.get_json(force=True)
     name = d["name"].strip()
+    email = d.get("email", "").strip().lower()
     with db_cursor(commit=True) as (conn, cur):
         cur.execute("LOCK TABLE opd_queue IN EXCLUSIVE MODE")
         cur.execute(
@@ -1157,6 +1184,14 @@ def walkin_checkin():
             (name, parse_age(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
         )
         patient = cur.fetchone()
+        if email:
+            cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s) OR username = %s", (email, email))
+            if not cur.fetchone():
+                cur.execute(
+                    "INSERT INTO users (username, email, password_hash, role, status, full_name, phone, patient_id) VALUES (%s, %s, %s, 'Patient', 'Approved', %s, %s, %s) RETURNING id",
+                    (email, email, generate_password_hash(secrets.token_urlsafe(24)), name, d.get("phone", ""), patient["id"]),
+                )
+                send_setup_link(cur, cur.fetchone()["id"], email)
         cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
         rows = cur.fetchall()
         csv_q = ",".join(f"{r['token']}:{r['name']}" for r in rows)
