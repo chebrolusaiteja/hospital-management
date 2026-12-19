@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=20261219b" />
+  <link rel="stylesheet" href="/static/style.css?v=20261219c" />
   {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 </head>
 <body>
@@ -22,51 +22,76 @@
       <div id="modal-body"></div>
     </div>
   </div>
+
   <div class="auth-wrap">
-    <div style="width:min(920px, 100%);">
-      <div style="text-align:center; color:#fff; margin-bottom:24px;">
-        <h1 style="margin:0; font-size:2rem;">MediCore Hospital Management</h1>
-        <p style="opacity:0.85; margin:6px 0 0;">Choose your dedicated portal to sign in</p>
+    <header class="cairn-nav">
+      <div class="brand" style="display:flex; align-items:center; gap:9px; font-weight:800;">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <rect x="7" y="4" width="10" height="4" rx="2" opacity="0.55"/>
+          <rect x="5" y="10" width="14" height="4" rx="2" opacity="0.8"/>
+          <rect x="3" y="16" width="18" height="4" rx="2"/>
+        </svg>
+        MediCore HMS
       </div>
+      <a href="/register" class="btn primary" style="border-radius:999px;">Create Account</a>
+    </header>
 
-      <div class="grid-4" style="margin-bottom:20px;">
-        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Admin' else '' }}" data-role="Admin">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-          <strong>Admin Portal</strong>
-          <span>Approvals, Routing, Beds &amp; Analytics</span>
-        </button>
-        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Doctor' else '' }}" data-role="Doctor">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
-          <strong>Doctor Portal</strong>
-          <span>Routed Patients, Rx &amp; Lab Orders</span>
-        </button>
-        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Patient' else '' }}" data-role="Patient">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-          <strong>Patient Portal</strong>
-          <span>Book Visits, Rx, Bills &amp; Card</span>
-        </button>
-        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Receptionist' else '' }}" data-role="Receptionist">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
-          <strong>Receptionist Portal</strong>
-          <span>Walk-Ins, OPD &amp; Emergency Queues</span>
-        </button>
-      </div>
+    <section class="cairn-window">
+      <svg class="cairn-ridges" viewBox="0 0 1200 500" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 360 Q280 280 560 340 T1200 310 L1200 500 L0 500 Z" fill="#233734"/>
+        <path d="M0 400 Q340 330 680 390 T1200 370 L1200 500 L0 500 Z" fill="#172422"/>
+        <path d="M0 440 Q400 390 800 435 T1200 420 L1200 500 L0 500 Z" fill="#100d0b"/>
+      </svg>
 
-      <div class="auth-card" id="signin-card" style="margin:0 auto;">
-        <div class="row-between" style="margin-bottom:4px;">
-          <h2 id="login-title" style="margin:0;">Sign In</h2>
-          <span class="live-pill"><span class="live-dot"></span>Secure</span>
+      <div class="cairn-inner">
+        <div class="cairn-hero">
+          <span class="live-pill" style="margin-bottom:12px; background:rgba(255,255,255,0.1); color:#f8f5f0; border-color:rgba(255,255,255,0.2);">
+            <span class="ember-dot"></span> Clinical Operations
+          </span>
+          <h1>Hospital care, calmly coordinated.</h1>
+          <p>Select your dedicated portal below to sign in.</p>
         </div>
-        <p class="muted" id="login-sub">Select a portal above or enter your credentials.</p>
-        <form id="login-form" class="auth-form">
-          <input type="text" id="login-user" placeholder="Email or Username" autocomplete="username" required />
-          <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password" required />
-          <button type="submit" class="btn primary">Sign In to Portal</button>
-        </form>
-        <p class="muted" style="margin-top:12px;"><a href="#" id="forgot-link">Forgot Password?</a> · <a href="/register">Create account / Apply →</a></p>
+
+        <div class="grid-4" style="margin-bottom:24px;">
+          <button type="button" class="portal-pick {{ 'active' if selected_role == 'Admin' else '' }}" data-role="Admin">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <strong>Admin Portal</strong>
+            <span>Approvals, Routing, Beds &amp; Analytics</span>
+          </button>
+          <button type="button" class="portal-pick {{ 'active' if selected_role == 'Doctor' else '' }}" data-role="Doctor">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/></svg>
+            <strong>Doctor Portal</strong>
+            <span>Routed Patients, Rx &amp; Lab Orders</span>
+          </button>
+          <button type="button" class="portal-pick {{ 'active' if selected_role == 'Patient' else '' }}" data-role="Patient">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <strong>Patient Portal</strong>
+            <span>Book Visits, Rx, Bills &amp; Card</span>
+          </button>
+          <button type="button" class="portal-pick {{ 'active' if selected_role == 'Receptionist' else '' }}" data-role="Receptionist">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            <strong>Receptionist Portal</strong>
+            <span>Walk-Ins, OPD &amp; Emergency Queues</span>
+          </button>
+        </div>
+
+        <div class="auth-card" id="signin-card" style="margin:0 auto;">
+          <div class="row-between" style="margin-bottom:4px;">
+            <h2 id="login-title" style="margin:0;">Sign In</h2>
+            <span class="live-pill"><span class="live-dot"></span>Secure</span>
+          </div>
+          <p class="muted" id="login-sub">Select a portal above or enter your credentials.</p>
+          <form id="login-form" class="auth-form">
+            <input type="text" id="login-user" placeholder="Email or Username" autocomplete="username" required />
+            <input type="password" id="login-pass" placeholder="Password" autocomplete="current-password" required />
+            <button type="submit" class="btn primary">Sign In to Portal</button>
+          </form>
+          <p class="muted" style="margin-top:12px;"><a href="#" id="forgot-link">Forgot Password?</a> · <a href="/register">Create account / Apply →</a></p>
+        </div>
       </div>
-    </div>
+    </section>
   </div>
+
   <script src="/static/common.js"></script>
   <script>
     let expectedRole = "{{ selected_role or '' }}";
