@@ -198,7 +198,6 @@
         <td><span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span></td>
         <td class="form-row">
           <button class="btn" onclick="toggleDoc(${d.id})">Toggle</button>
-          ${d.user_id ? `<button class="btn" onclick="openResetPwd(${d.user_id}, '${esc(d.name)}')">Reset Password</button>` : ""}
         </td>
       </tr>
     `).join("");
@@ -282,7 +281,6 @@
     $("#rec-list-body").innerHTML = rows.map((r) => `
       <tr>
         <td>${r.id}</td><td>${esc(r.full_name || r.username)}</td><td>${esc(r.username)}</td><td>${esc(r.phone || "")}</td><td>${statusBadge(r.status)}</td>
-        <td><button class="btn" onclick="openResetPwd(${r.id}, '${esc(r.username)}')">Reset Password</button></td>
       </tr>
     `).join("");
   }
