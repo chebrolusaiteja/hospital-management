@@ -1084,9 +1084,15 @@ def patient_me():
     cur = conn.cursor()
     if request.method == "POST":
         d = request.get_json(force=True)
+        dept = (d.get("preferred_department") or "").strip()
+        urgency = (d.get("urgency") or "Routine").strip()
+        raw_notes = (d.get("notes") or "").strip()
+        prefix = f"[{urgency}] " if urgency and urgency != "Routine" else ""
+        dept_tag = f"(Dept: {dept}) " if dept else ""
+        full_notes = f"{prefix}{dept_tag}{raw_notes}".strip()
         cur.execute(
             "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes) VALUES (%s, NULL, %s, 'Pending Routing', %s) RETURNING *",
-            (pid, d.get("appointment_date"), d.get("notes", "")),
+            (pid, d.get("appointment_date"), full_notes),
         )
         row = cur.fetchone()
         conn.commit()
@@ -1109,9 +1115,46 @@ def patient_me():
     opd_pos = next(({"token": r["token"], "ahead": idx} for idx, r in enumerate(opd_rows) if patient and r["name"].lower() == patient["name"].lower()), None)
     cur.execute("SELECT bed_number, ward FROM beds WHERE patient_id = %s LIMIT 1", (pid,))
     assigned_bed = cur.fetchone()
+
+    # Patient summary KPIs
+    upcoming_count = sum(1 for a in appts if a["status"] in ("Pending Routing", "Assigned"))
+    completed_count = sum(1 for a in appts if a["status"] == "Completed")
+    prescriptions_count = sum(1 for a in appts if (a.get("prescription") or "").strip())
+    lab_reports_count = sum(1 for a in appts if (a.get("lab_test") or "").strip())
+    unpaid_total = round(sum(float(a.get("fee") or 50) for a in appts if not a.get("paid") and a["status"] != "Cancelled"), 2)
+    paid_total = round(sum(float(a.get("fee") or 50) for a in appts if a.get("paid")), 2)
+
+    # Privacy-safe live hospital facilities snapshot
+    cur.execute("SELECT id, name, specialization, available FROM doctors ORDER BY specialization ASC, name ASC")
+    doctors_list = cur.fetchall()
+    cur.execute("SELECT ward, COUNT(*) AS total, SUM(CASE WHEN status = 'Available' THEN 1 ELSE 0 END) AS available FROM beds GROUP BY ward ORDER BY ward ASC")
+    wards = cur.fetchall()
+    cur.execute("SELECT COUNT(*) AS cnt FROM emergency_queue")
+    emerg_cnt = cur.fetchone()["cnt"]
+
     cur.close()
     conn.close()
-    return jsonify({"patient": patient, "appointments": appts, "opd_status": opd_pos, "assigned_bed": assigned_bed})
+    return jsonify({
+        "patient": patient,
+        "appointments": appts,
+        "opd_status": opd_pos,
+        "assigned_bed": assigned_bed,
+        "summary": {
+            "total_visits": len(appts),
+            "upcoming_count": upcoming_count,
+            "completed_count": completed_count,
+            "prescriptions_count": prescriptions_count,
+            "lab_reports_count": lab_reports_count,
+            "unpaid_total": unpaid_total,
+            "paid_total": paid_total,
+        },
+        "facilities": {
+            "doctors": doctors_list,
+            "wards": wards,
+            "opd_waiting": len(opd_rows),
+            "emergency_waiting": emerg_cnt,
+        },
+    })
 
 
 @app.route("/api/patient/profile", methods=["PUT"])
