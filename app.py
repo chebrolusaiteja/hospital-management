@@ -7,6 +7,7 @@ import secrets
 import smtplib
 import subprocess
 import time
+import urllib.request
 from email.message import EmailMessage
 from collections import defaultdict
 from contextlib import contextmanager
@@ -459,6 +460,23 @@ def change_own_password():
 
 
 def send_reset_email(to_email, reset_url):
+    resend_key = os.environ.get("RESEND_API_KEY")
+    if resend_key:
+        payload = json.dumps({
+            "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
+            "to": [to_email],
+            "subject": "MediCore HMS — Password Reset",
+            "text": f"Reset your MediCore HMS password using this link (valid for 15 minutes):\n\n{reset_url}\n",
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+
     host = os.environ.get("SMTP_HOST")
     user = os.environ.get("SMTP_USER")
     pwd = os.environ.get("SMTP_PASS")
@@ -481,7 +499,9 @@ def send_reset_email(to_email, reset_url):
 def forgot_password():
     if is_rate_limited("forgot", limit=5, window=60):
         return jsonify({"error": "Too many reset requests. Please wait a minute."}), 429
-    if not (os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASS")):
+    has_resend = bool(os.environ.get("RESEND_API_KEY"))
+    has_smtp = bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASS"))
+    if not (has_resend or has_smtp):
         return jsonify({"error": "Email delivery is not configured on this server. Please contact Admin to reset your password."}), 503
     d = request.get_json(force=True)
     identifier = d.get("email", "").strip()
