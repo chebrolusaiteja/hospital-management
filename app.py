@@ -625,31 +625,36 @@ def decide_application(uid):
 @login_required(roles=["Admin"])
 def admin_create_doctor():
     d = request.get_json(force=True)
-    username = d.get("username", "").strip()
-    password = d.get("password", "")
+    email = d.get("email", "").strip().lower()
+    username = d.get("username", "").strip() or email
     name = d.get("name", "").strip()
     spec = d.get("specialization", "").strip()
     phone = d.get("phone", "").strip()
-    if not username or not password or not name or not spec:
-        return jsonify({"error": "Name, specialization, username, and password are required"}), 400
-    conn = get_db()
-    cur = conn.cursor()
-    try:
+    if not username or not name or not spec:
+        return jsonify({"error": "Name, specialization, and email/username are required"}), 400
+    temp_pwd = secrets.token_urlsafe(24)
+    with db_cursor(commit=True) as (conn, cur):
+        if email:
+            cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s)", (email,))
+            if cur.fetchone():
+                return jsonify({"error": "An account with this email already exists"}), 409
         cur.execute("INSERT INTO doctors (name, specialization, phone) VALUES (%s, %s, %s) RETURNING *", (name, spec, phone))
         doc = cur.fetchone()
         cur.execute(
-            "INSERT INTO users (username, password_hash, role, status, full_name, specialization, phone, doctor_id) VALUES (%s, %s, 'Doctor', 'Approved', %s, %s, %s, %s)",
-            (username, generate_password_hash(password), name, spec, phone, doc["id"]),
+            "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, doctor_id) VALUES (%s, %s, %s, 'Doctor', 'Approved', %s, %s, %s, %s) RETURNING id",
+            (username, email or None, generate_password_hash(temp_pwd), name, spec, phone, doc["id"]),
         )
+        uid = cur.fetchone()["id"]
+        target_email = email or (username if "@" in username else None)
+        if target_email and get_resend_key():
+            raw_token = secrets.token_urlsafe(32)
+            tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+            cur.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '24 hours')", (uid, tok_hash))
+            try:
+                send_reset_email(target_email, f"{request.host_url.rstrip('/')}/reset-password?token={raw_token}")
+            except Exception as exc:
+                print(f"Doctor invite email error: {exc}")
         log_audit(cur, session["user"]["username"], f"Added Doctor {name} ({spec})")
-        conn.commit()
-    except psycopg2.IntegrityError:
-        conn.rollback()
-        cur.close()
-        conn.close()
-        return jsonify({"error": "Username already exists"}), 409
-    cur.close()
-    conn.close()
     return jsonify(doc), 201
 
 

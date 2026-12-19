@@ -44,29 +44,6 @@ if ($("#logout-btn")) {
   };
 }
 
-if ($("#change-pwd-btn")) {
-  $("#change-pwd-btn").onclick = () => {
-    openModal("Change My Password", `
-      <form id="chpwd-form" class="modal-form">
-        <input id="cp-old" type="password" placeholder="Current Password" required />
-        <input id="cp-new" type="password" placeholder="New Password (min 4 chars)" minlength="4" required />
-        <button type="submit" class="btn primary">Update Password</button>
-      </form>
-    `);
-    $("#chpwd-form").onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await api("/api/change-password", {
-          method: "POST",
-          body: JSON.stringify({ current_password: $("#cp-old").value, new_password: $("#cp-new").value }),
-        });
-        $("#modal-overlay").classList.add("hidden");
-        toast("Password changed successfully");
-      } catch (err) { toast(err.message, true); }
-    };
-  };
-}
-
 document.querySelectorAll(".nav-btn").forEach((btn) => {
   btn.onclick = () => {
     document.querySelectorAll(".nav-btn, .panel").forEach((e) => e.classList.remove("active"));
@@ -142,29 +119,4 @@ document.addEventListener("DOMContentLoaded", () => {
       el.setAttribute("aria-label", label);
     }
   });
-});
-
-/* Smooth count-up motion for KPI numbers when updated */
-const kpiObserver = new MutationObserver((mutations) => {
-  mutations.forEach((m) => {
-    const el = m.target;
-    if (!el.classList?.contains("stat-num") || el.dataset.animating) return;
-    const raw = el.textContent.trim();
-    const prefix = raw.startsWith("$") ? "$" : "";
-    const target = parseFloat(raw.replace(/[^0-9.]/g, ""));
-    if (isNaN(target) || target === 0) return;
-    el.dataset.animating = "1";
-    const start = performance.now();
-    const step = (now) => {
-      const p = Math.min((now - start) / 480, 1);
-      const val = target * (1 - Math.pow(1 - p, 3));
-      el.textContent = prefix + (raw.includes(".") ? val.toFixed(2) : Math.round(val));
-      if (p < 1) requestAnimationFrame(step);
-      else { el.textContent = raw; delete el.dataset.animating; }
-    };
-    requestAnimationFrame(step);
-  });
-});
-document.addEventListener("DOMContentLoaded", () => {
-  document.querySelectorAll(".stat-num").forEach((el) => kpiObserver.observe(el, { childList: true, characterData: true, subtree: true }));
 });

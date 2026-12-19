@@ -87,13 +87,12 @@
 <!-- Doctors -->
 <section id="panel-doctors" class="panel">
   <div class="card">
-    <h3>➕ Add Doctor Directly (Creates Profile + Login)</h3>
+    <h3>Add Doctor (Sends Password Setup Link via Email)</h3>
     <form id="add-doc-form" class="form-row">
       <input type="text" id="dn-name" placeholder="Doctor Name" required />
       <input type="text" id="dn-spec" placeholder="Specialization" required />
       <input type="text" id="dn-phone" placeholder="Phone" />
-      <input type="text" id="dn-user" placeholder="Login Username" required />
-      <input type="password" id="dn-pass" placeholder="Login Password" required />
+      <input type="email" id="dn-email" placeholder="Doctor Email (used to sign in)" required />
       <button type="submit" class="btn primary">Add Doctor</button>
     </form>
   </div>
@@ -381,10 +380,10 @@
     try {
       await api("/api/admin/doctors", {
         method: "POST",
-        body: JSON.stringify({ name: $("#dn-name").value, specialization: $("#dn-spec").value, phone: $("#dn-phone").value, username: $("#dn-user").value, password: $("#dn-pass").value }),
+        body: JSON.stringify({ name: $("#dn-name").value, specialization: $("#dn-spec").value, phone: $("#dn-phone").value, email: $("#dn-email").value }),
       });
       e.target.reset();
-      toast("Doctor added with login account");
+      toast("Doctor added & setup link sent via email");
       loadAll();
     } catch (err) { toast(err.message, true); }
   };
