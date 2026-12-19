@@ -204,10 +204,26 @@ $("#a-search").oninput = loadAppts;
 $("#a-today").onchange = loadAppts;
 
 /* C Queues & DSA Lab */
+function renderVisualDSA(op, res) {
+  const box = $("#dsa-visual");
+  if (!box) return;
+  const stepsHtml = (res.steps || [])
+    .map((s, i) => `<div class="step-item"><strong>Step ${i + 1}:</strong> ${typeof s === "string" ? s : JSON.stringify(s)}</div>`)
+    .join("");
+  let summary = "";
+  if (op === "sort") summary = `Sorted Order: [${res.result.join(", ")}]`;
+  else if (op === "bsearch") summary = res.result.found ? `Found ID ${res.result.target} at position ${res.result.index}` : `ID ${res.result.target} not found`;
+  else if (op === "bst") summary = `Record ${res.result.found ? "Found" : "Not Found"} • Sorted Index: [${res.result.inorder.join(", ")}]`;
+  else if (op === "graph") summary = `Fastest Route: ${res.result.path.join(" → ")} (Distance: ${res.result.distance})`;
+  else if (op === "stack") summary = `Remaining Actions: [${res.result.join(", ")}]`;
+  box.innerHTML = `<div class="result-box">${summary}</div>${stepsHtml}`;
+}
+
 async function callDSA(op, args, outEl) {
   try {
     const res = await api(`/api/dsa/${op}`, { method: "POST", body: JSON.stringify({ args }) });
     outEl.textContent = JSON.stringify(res, null, 2);
+    if (outEl.id === "dsa-out") renderVisualDSA(op, res);
     return res;
   } catch (err) {
     toast(err.message, true);
