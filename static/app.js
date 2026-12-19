@@ -1,7 +1,6 @@
 const $ = (s) => document.querySelector(s);
-let heapData = ["3:Alice", "1:Bob", "5:Charlie"];
-let opdData = ["101:John", "102:Mary"];
-let nextToken = 103;
+let currentUser = null;
+let patientsCache = [];
 let chartPatients, chartDiseases;
 
 function toast(msg, isError = false) {
@@ -21,6 +20,14 @@ async function api(url, opts = {}) {
   if (!res.ok) throw new Error(data.error || "Request failed");
   return data;
 }
+
+/* Modal */
+function openModal(title, html) {
+  $("#modal-title").textContent = title;
+  $("#modal-body").innerHTML = html;
+  $("#modal-overlay").classList.remove("hidden");
+}
+$("#modal-close").onclick = () => $("#modal-overlay").classList.add("hidden");
 
 /* Theme */
 if (localStorage.getItem("theme") === "dark") document.body.classList.add("dark");
@@ -42,9 +49,11 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 async function checkAuth() {
   const { user } = await api("/api/me");
   if (user) {
+    currentUser = user;
     $("#login-overlay").classList.add("hidden");
     $("#app").classList.remove("hidden");
     $("#role-badge").textContent = `${user.username} (${user.role})`;
+    if (user.role === "Admin") $("#tab-staff-btn").classList.remove("hidden");
     loadAll();
   }
 }
@@ -71,8 +80,10 @@ $("#logout-btn").onclick = async () => {
 /* Dashboard */
 async function loadDashboard() {
   const d = await api("/api/dashboard");
+  $("#stat-patients").textContent = d.patients_count;
   $("#stat-doctors").textContent = d.doctors_count;
   $("#stat-today").textContent = d.today_appointments;
+  $("#stat-emergencies").textContent = d.emergency_count;
   if (chartPatients) chartPatients.destroy();
   chartPatients = new Chart($("#chart-patients"), {
     type: "bar",
@@ -95,25 +106,100 @@ async function loadDashboard() {
 async function loadPatients() {
   const q = encodeURIComponent($("#p-search").value);
   const rows = await api(`/api/patients?q=${q}`);
+  patientsCache = rows;
+  const canDelete = currentUser && (currentUser.role === "Admin" || currentUser.role === "Receptionist");
   $("#patients-body").innerHTML = rows
     .map(
       (p) => `<tr>
       <td>${p.id}</td><td>${p.name}</td><td>${p.age}</td><td>${p.gender}</td>
       <td>${p.disease}</td><td>${p.phone || ""}</td>
-      <td>
-        <button class="btn" onclick="window.print()">🖨️ Print</button>
-        <button class="btn danger" onclick="delPatient(${p.id})">Delete</button>
+      <td class="form-row">
+        <button class="btn" onclick="editPatient(${p.id})">Edit</button>
+        <button class="btn" onclick="viewHistory(${p.id})">History</button>
+        <button class="btn" onclick="printInvoice(${p.id})">🖨️ Card</button>
+        ${canDelete ? `<button class="btn danger" onclick="delPatient(${p.id})">Delete</button>` : ""}
       </td></tr>`
     )
     .join("");
   $("#a-patient").innerHTML = rows.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
 }
 
+window.editPatient = (id) => {
+  const p = patientsCache.find((x) => x.id === id);
+  if (!p) return;
+  openModal(`Edit Patient #${p.id}`, `
+    <form id="edit-p-form" class="modal-form">
+      <input type="text" id="ep-name" value="${p.name}" required />
+      <input type="number" id="ep-age" value="${p.age}" required />
+      <select id="ep-gender">
+        <option ${p.gender === "Male" ? "selected" : ""}>Male</option>
+        <option ${p.gender === "Female" ? "selected" : ""}>Female</option>
+        <option ${p.gender === "Other" ? "selected" : ""}>Other</option>
+      </select>
+      <input type="text" id="ep-disease" value="${p.disease}" required />
+      <input type="text" id="ep-phone" value="${p.phone || ""}" placeholder="Phone" />
+      <button type="submit" class="btn primary">Save Changes</button>
+    </form>
+  `);
+  $("#edit-p-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api(`/api/patients/${id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          name: $("#ep-name").value,
+          age: $("#ep-age").value,
+          gender: $("#ep-gender").value,
+          disease: $("#ep-disease").value,
+          phone: $("#ep-phone").value,
+        }),
+      });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Patient updated");
+      loadPatients();
+      loadDashboard();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  };
+};
+
+window.viewHistory = async (id) => {
+  const p = patientsCache.find((x) => x.id === id);
+  const rows = await api(`/api/patients/${id}/history`);
+  const html = rows.length
+    ? rows.map((a) => `<div class="step-item"><strong>${a.appointment_date}</strong> — Dr. ${a.doctor_name} (${a.specialization}) • <em>${a.status}</em><br/><span class="muted">${a.notes || "No notes"}</span></div>`).join("")
+    : `<p class="muted">No past appointments found for ${p ? p.name : "this patient"}.</p>`;
+  openModal(`Appointment History — ${p ? p.name : ""}`, `<div class="dsa-visual">${html}</div>`);
+};
+
+window.printInvoice = async (id) => {
+  const p = patientsCache.find((x) => x.id === id);
+  if (!p) return;
+  const hist = await api(`/api/patients/${id}/history`);
+  const lastDoc = hist.length ? `${hist[0].doctor_name} (${hist[0].specialization})` : "General OPD";
+  openModal("🏥 MediCore Patient Card & Invoice", `
+    <div class="invoice-box">
+      <p><strong>Patient ID:</strong> #${p.id}</p>
+      <p><strong>Name:</strong> ${p.name} (${p.age} yrs, ${p.gender})</p>
+      <p><strong>Phone:</strong> ${p.phone || "N/A"}</p>
+      <p><strong>Diagnosis:</strong> ${p.disease}</p>
+      <p><strong>Consulting Doctor:</strong> ${lastDoc}</p>
+      <hr/>
+      <p><strong>Consultation Fee:</strong> $50.00</p>
+      <p><strong>Registration &amp; Lab:</strong> $25.00</p>
+      <p><strong>Total Due:</strong> $75.00</p>
+    </div>
+    <button class="btn primary no-print" style="margin-top:12px;" onclick="window.print()">🖨️ Print Now</button>
+  `);
+};
+
 window.delPatient = async (id) => {
   try {
     await api(`/api/patients/${id}`, { method: "DELETE" });
     toast("Patient deleted");
     loadPatients();
+    loadDashboard();
   } catch (err) {
     toast(err.message, true);
   }
@@ -147,10 +233,24 @@ async function loadDoctors() {
   const q = encodeURIComponent($("#d-search").value);
   const rows = await api(`/api/doctors?q=${q}`);
   $("#doctors-body").innerHTML = rows
-    .map((d) => `<tr><td>${d.id}</td><td>${d.name}</td><td>${d.specialization}</td><td>${d.phone || ""}</td></tr>`)
+    .map(
+      (d) => `<tr>
+      <td>${d.id}</td><td>${d.name}</td><td>${d.specialization}</td><td>${d.phone || ""}</td>
+      <td><span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span></td>
+      <td><button class="btn" onclick="toggleDoc(${d.id})">Toggle</button></td></tr>`
+    )
     .join("");
-  $("#a-doctor").innerHTML = rows.map((d) => `<option value="${d.id}">${d.name} (${d.specialization})</option>`).join("");
+  $("#a-doctor").innerHTML = rows
+    .filter((d) => d.available)
+    .map((d) => `<option value="${d.id}">${d.name} (${d.specialization})</option>`)
+    .join("");
 }
+
+window.toggleDoc = async (id) => {
+  await api(`/api/doctors/${id}/availability`, { method: "PATCH" });
+  toast("Doctor availability updated");
+  loadDoctors();
+};
 
 $("#doctor-form").onsubmit = async (e) => {
   e.preventDefault();
@@ -175,11 +275,24 @@ async function loadAppts() {
   const today = $("#a-today").checked ? "true" : "false";
   const rows = await api(`/api/appointments?q=${q}&today=${today}`);
   $("#appts-body").innerHTML = rows
-    .map(
-      (a) => `<tr><td>${a.id}</td><td>${a.patient_name}</td><td>${a.disease}</td><td>${a.doctor_name}</td><td>${a.appointment_date}</td><td>${a.status}</td></tr>`
-    )
+    .map((a) => {
+      const cls = a.status === "Completed" ? "ok" : a.status === "Cancelled" ? "err" : "warn";
+      return `<tr>
+        <td>${a.id}</td><td>${a.patient_name}</td><td>${a.disease}</td><td>${a.doctor_name}</td>
+        <td>${a.appointment_date}</td><td><span class="badge ${cls}">${a.status}</span></td>
+        <td class="form-row">
+          <button class="btn success" onclick="setApptStatus(${a.id}, 'Completed')">Complete</button>
+          <button class="btn danger" onclick="setApptStatus(${a.id}, 'Cancelled')">Cancel</button>
+        </td></tr>`;
+    })
     .join("");
 }
+
+window.setApptStatus = async (id, status) => {
+  await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+  toast(`Appointment marked ${status}`);
+  loadAppts();
+};
 
 $("#appt-form").onsubmit = async (e) => {
   e.preventDefault();
@@ -203,7 +316,7 @@ $("#appt-form").onsubmit = async (e) => {
 $("#a-search").oninput = loadAppts;
 $("#a-today").onchange = loadAppts;
 
-/* C Queues (Emergency & OPD) */
+/* Persisted C Queues (Emergency & OPD) */
 function renderReport(op, res, targetEl) {
   if (!targetEl) return;
   const stepsHtml = (res.steps || [])
@@ -224,32 +337,63 @@ function renderReport(op, res, targetEl) {
   targetEl.innerHTML = `<div class="result-box">${summary}</div>${stepsHtml}`;
 }
 
-async function callDSA(op, args, outEl) {
-  try {
-    const res = await api(`/api/dsa/${op}`, { method: "POST", body: JSON.stringify({ args }) });
-    renderReport(op, res, outEl);
-    return res;
-  } catch (err) {
-    toast(err.message, true);
-  }
+async function loadQueues() {
+  const heapRes = await api("/api/queues/emergency");
+  renderReport("heap", heapRes, $("#heap-out"));
+  const opdRes = await api("/api/queues/opd");
+  renderReport("queue", opdRes, $("#opd-out"));
 }
 
 $("#heap-push").onclick = async () => {
-  const res = await callDSA("heap", ["push", heapData.join(","), $("#heap-prio").value, $("#heap-name").value || "Patient"], $("#heap-out"));
-  if (res) heapData = res.result.map((x) => `${x.priority}:${x.name}`);
+  const res = await api("/api/queues/emergency", {
+    method: "POST",
+    body: JSON.stringify({ action: "push", priority: $("#heap-prio").value, name: $("#heap-name").value || "Patient" }),
+  });
+  $("#heap-name").value = "";
+  renderReport("heap", res, $("#heap-out"));
+  loadDashboard();
 };
 $("#heap-pop").onclick = async () => {
-  const res = await callDSA("heap", ["pop", heapData.join(",")], $("#heap-out"));
-  if (res) heapData = res.result.map((x) => `${x.priority}:${x.name}`);
+  const res = await api("/api/queues/emergency", { method: "POST", body: JSON.stringify({ action: "pop" }) });
+  renderReport("heap", res, $("#heap-out"));
+  loadDashboard();
 };
 
 $("#opd-enq").onclick = async () => {
-  const res = await callDSA("queue", ["enqueue", opdData.join(","), nextToken++, $("#opd-name").value || "Patient"], $("#opd-out"));
-  if (res) opdData = res.result.map((x) => `${x.token}:${x.name}`);
+  const res = await api("/api/queues/opd", {
+    method: "POST",
+    body: JSON.stringify({ action: "enqueue", name: $("#opd-name").value || "Patient" }),
+  });
+  $("#opd-name").value = "";
+  renderReport("queue", res, $("#opd-out"));
 };
 $("#opd-deq").onclick = async () => {
-  const res = await callDSA("queue", ["dequeue", opdData.join(",")], $("#opd-out"));
-  if (res) opdData = res.result.map((x) => `${x.token}:${x.name}`);
+  const res = await api("/api/queues/opd", { method: "POST", body: JSON.stringify({ action: "dequeue" }) });
+  renderReport("queue", res, $("#opd-out"));
+};
+
+/* Staff Accounts (Admin) */
+async function loadStaff() {
+  if (!currentUser || currentUser.role !== "Admin") return;
+  const rows = await api("/api/users");
+  $("#staff-body").innerHTML = rows
+    .map((u) => `<tr><td>${u.id}</td><td>${u.username}</td><td><span class="badge">${u.role}</span></td></tr>`)
+    .join("");
+}
+
+$("#staff-form").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/users", {
+      method: "POST",
+      body: JSON.stringify({ username: $("#u-name").value, password: $("#u-pass").value, role: $("#u-role").value }),
+    });
+    e.target.reset();
+    toast("Staff account created");
+    loadStaff();
+  } catch (err) {
+    toast(err.message, true);
+  }
 };
 
 function loadAll() {
@@ -257,6 +401,8 @@ function loadAll() {
   loadPatients();
   loadDoctors();
   loadAppts();
+  loadQueues();
+  loadStaff();
 }
 
 checkAuth();

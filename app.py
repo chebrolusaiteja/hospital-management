@@ -56,6 +56,16 @@ def init_db():
             status VARCHAR(32) DEFAULT 'Scheduled',
             notes TEXT
         );
+        CREATE TABLE IF NOT EXISTS emergency_queue (
+            id SERIAL PRIMARY KEY,
+            priority INT NOT NULL,
+            name VARCHAR(120) NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS opd_queue (
+            id SERIAL PRIMARY KEY,
+            token INT NOT NULL,
+            name VARCHAR(120) NOT NULL
+        );
     """)
     default_users = [
         ("admin", "admin123", "Admin"),
@@ -84,6 +94,14 @@ def login_required(roles=None):
             return fn(*args, **kwargs)
         return wrapper
     return decorator
+
+
+def run_c_engine(op, args):
+    cmd = [C_BINARY, op] + [str(a) for a in args]
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+    if proc.returncode != 0:
+        raise RuntimeError(proc.stderr or "C binary execution failed")
+    return json.loads(proc.stdout)
 
 
 @app.route("/")
@@ -119,6 +137,40 @@ def me():
     return jsonify({"user": session.get("user")})
 
 
+@app.route("/api/users", methods=["GET", "POST"])
+@login_required(roles=["Admin"])
+def users():
+    conn = get_db()
+    cur = conn.cursor()
+    if request.method == "POST":
+        d = request.get_json(force=True)
+        username = d["username"].strip()
+        role = d["role"]
+        if role not in ("Admin", "Doctor", "Receptionist"):
+            return jsonify({"error": "Invalid role"}), 400
+        try:
+            cur.execute(
+                "INSERT INTO users (username, password_hash, role) VALUES (%s, %s, %s) RETURNING id, username, role",
+                (username, generate_password_hash(d["password"]), role),
+            )
+            row = cur.fetchone()
+            conn.commit()
+        except psycopg2.IntegrityError:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return jsonify({"error": "Username already exists"}), 409
+        cur.close()
+        conn.close()
+        return jsonify(row), 201
+
+    cur.execute("SELECT id, username, role FROM users ORDER BY id ASC")
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(rows)
+
+
 @app.route("/api/patients", methods=["GET", "POST"])
 @login_required()
 def patients():
@@ -147,16 +199,50 @@ def patients():
     return jsonify(rows)
 
 
-@app.route("/api/patients/<int:pid>", methods=["DELETE"])
-@login_required(roles=["Admin", "Receptionist"])
-def delete_patient(pid):
+@app.route("/api/patients/<int:pid>", methods=["PUT", "DELETE"])
+@login_required()
+def modify_patient(pid):
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("DELETE FROM patients WHERE id = %s", (pid,))
+    if request.method == "DELETE":
+        if session["user"]["role"] not in ("Admin", "Receptionist"):
+            cur.close()
+            conn.close()
+            return jsonify({"error": "Insufficient permissions"}), 403
+        cur.execute("DELETE FROM patients WHERE id = %s", (pid,))
+        conn.commit()
+        cur.close()
+        conn.close()
+        return jsonify({"deleted": pid})
+
+    d = request.get_json(force=True)
+    cur.execute(
+        "UPDATE patients SET name=%s, age=%s, gender=%s, disease=%s, phone=%s WHERE id=%s RETURNING *",
+        (d["name"], int(d["age"]), d["gender"], d["disease"], d.get("phone", ""), pid),
+    )
+    row = cur.fetchone()
     conn.commit()
     cur.close()
     conn.close()
-    return jsonify({"deleted": pid})
+    return jsonify(row)
+
+
+@app.route("/api/patients/<int:pid>/history")
+@login_required()
+def patient_history(pid):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT a.id, a.appointment_date, a.status, a.notes, d.name AS doctor_name, d.specialization
+        FROM appointments a
+        JOIN doctors d ON a.doctor_id = d.id
+        WHERE a.patient_id = %s
+        ORDER BY a.appointment_date DESC, a.id DESC
+    """, (pid,))
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(rows)
 
 
 @app.route("/api/doctors", methods=["GET", "POST"])
@@ -185,6 +271,19 @@ def doctors():
     cur.close()
     conn.close()
     return jsonify(rows)
+
+
+@app.route("/api/doctors/<int:did>/availability", methods=["PATCH"])
+@login_required()
+def toggle_doctor_availability(did):
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("UPDATE doctors SET available = NOT available WHERE id = %s RETURNING *", (did,))
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row)
 
 
 @app.route("/api/appointments", methods=["GET", "POST"])
@@ -223,15 +322,36 @@ def appointments():
     return jsonify(rows)
 
 
+@app.route("/api/appointments/<int:aid>", methods=["PATCH"])
+@login_required()
+def update_appointment_status(aid):
+    d = request.get_json(force=True)
+    status = d.get("status")
+    if status not in ("Scheduled", "Completed", "Cancelled"):
+        return jsonify({"error": "Invalid status"}), 400
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("UPDATE appointments SET status = %s WHERE id = %s RETURNING *", (status, aid))
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row)
+
+
 @app.route("/api/dashboard")
 @login_required()
 def dashboard():
     conn = get_db()
     cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) AS count FROM patients")
+    patients_count = cur.fetchone()["count"]
     cur.execute("SELECT COUNT(*) AS count FROM doctors")
     doctors_count = cur.fetchone()["count"]
     cur.execute("SELECT COUNT(*) AS count FROM appointments WHERE appointment_date = CURRENT_DATE")
     today_appts = cur.fetchone()["count"]
+    cur.execute("SELECT COUNT(*) AS count FROM emergency_queue")
+    emergency_count = cur.fetchone()["count"]
     cur.execute("SELECT created_at::text AS day, COUNT(*) AS count FROM patients GROUP BY created_at ORDER BY created_at DESC LIMIT 7")
     patients_per_day = cur.fetchall()
     cur.execute("SELECT disease, COUNT(*) AS count FROM patients GROUP BY disease ORDER BY count DESC LIMIT 6")
@@ -239,22 +359,81 @@ def dashboard():
     cur.close()
     conn.close()
     return jsonify({
+        "patients_count": patients_count,
         "doctors_count": doctors_count,
         "today_appointments": today_appts,
+        "emergency_count": emergency_count,
         "patients_per_day": list(reversed(patients_per_day)),
         "common_diseases": common_diseases,
     })
+
+
+@app.route("/api/queues/emergency", methods=["GET", "POST"])
+@login_required()
+def emergency_queue_api():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT priority, name FROM emergency_queue ORDER BY id ASC")
+    rows = cur.fetchall()
+    csv = ",".join(f"{r['priority']}:{r['name']}" for r in rows)
+
+    if request.method == "GET":
+        cur.close()
+        conn.close()
+        return jsonify({"steps": [], "result": rows})
+
+    d = request.get_json(force=True)
+    action = d.get("action", "list")
+    args = [action, csv]
+    if action == "push":
+        args.extend([int(d.get("priority", 5)), d.get("name", "Patient").replace(",", " ").replace(":", " ")])
+
+    res = run_c_engine("heap", args)
+    cur.execute("DELETE FROM emergency_queue")
+    for item in res["result"]:
+        cur.execute("INSERT INTO emergency_queue (priority, name) VALUES (%s, %s)", (item["priority"], item["name"]))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(res)
+
+
+@app.route("/api/queues/opd", methods=["GET", "POST"])
+@login_required()
+def opd_queue_api():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
+    rows = cur.fetchall()
+    csv = ",".join(f"{r['token']}:{r['name']}" for r in rows)
+
+    if request.method == "GET":
+        cur.close()
+        conn.close()
+        return jsonify({"steps": [], "result": rows})
+
+    d = request.get_json(force=True)
+    action = d.get("action", "list")
+    args = [action, csv]
+    if action == "enqueue":
+        next_token = (max((r["token"] for r in rows), default=100) + 1)
+        args.extend([next_token, d.get("name", "Patient").replace(",", " ").replace(":", " ")])
+
+    res = run_c_engine("queue", args)
+    cur.execute("DELETE FROM opd_queue")
+    for item in res["result"]:
+        cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(res)
 
 
 @app.route("/api/dsa/<op>", methods=["POST"])
 @login_required()
 def run_dsa(op):
     data = request.get_json(force=True)
-    args = [C_BINARY, op] + [str(a) for a in data.get("args", [])]
-    proc = subprocess.run(args, capture_output=True, text=True, timeout=5)
-    if proc.returncode != 0:
-        return jsonify({"error": proc.stderr or "C binary execution failed"}), 500
-    return jsonify(json.loads(proc.stdout))
+    return jsonify(run_c_engine(op, data.get("args", [])))
 
 
 if __name__ == "__main__":
