@@ -44,6 +44,12 @@ body.dark {
   box-sizing: border-box;
   font-family: "Inter", system-ui, -apple-system, sans-serif;
 }
+::selection { background: var(--primary-soft); color: var(--text); }
+input, textarea { caret-color: var(--primary); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
 body {
   margin: 0;
@@ -66,7 +72,7 @@ h3 {
   margin: 0 0 12px;
 }
 
-a { color: var(--primary); text-decoration: none; font-weight: 500; }
+a { color: var(--primary); text-decoration: none; font-weight: 500; text-underline-offset: 3px; }
 a:hover { text-decoration: underline; }
 .hidden { display: none !important; }
 
@@ -203,7 +209,6 @@ a:hover { text-decoration: underline; }
   border-radius: 12px;
   padding: 20px;
   margin-bottom: 18px;
-  box-shadow: var(--shadow-sm);
 }
 
 /* Live Pulse & ECG Motion */
@@ -248,7 +253,7 @@ a:hover { text-decoration: underline; }
 }
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
 .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 16px; margin-bottom: 4px; }
-.grid-4 .card { border-left: 3px solid var(--primary); }
+.grid-4 .card { background: var(--card); }
 .grid-4 .card h3 { font-size: 0.85rem; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
 .stat-num {
   font-size: 2rem;
@@ -347,8 +352,8 @@ tbody tr:hover { background: var(--surface-2); }
 
 /* Queues, Modals, Toasts */
 .dsa-visual { display: flex; flex-direction: column; gap: 8px; }
-.step-item { padding: 10px 14px; border-left: 3px solid var(--primary); background: var(--surface-2); border-radius: 8px; font-size: 0.9rem; }
-.result-box { padding: 14px; border-radius: 10px; background: rgba(37, 99, 235, 0.1); border: 1px solid var(--primary); font-weight: 600; }
+.step-item { padding: 10px 14px; border: 1px solid var(--border); background: var(--surface-2); border-radius: 8px; font-size: 0.9rem; }
+.result-box { padding: 14px; border-radius: 10px; background: var(--primary-soft); border: 1px solid var(--primary); font-weight: 600; }
 .overlay { position: fixed; inset: 0; background: rgba(7, 13, 25, 0.72); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 50; padding: 16px; }
 .modal-card { width: min(540px, 100%); max-height: 90vh; overflow-y: auto; animation: fadeSlideUp 0.22s var(--ease); }
 .modal-form { display: flex; flex-direction: column; gap: 10px; }
