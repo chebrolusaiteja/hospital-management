@@ -310,24 +310,6 @@
     `).join("");
   }
 
-  window.openResetPwd = (uid, label) => {
-    openModal(`Reset Password — ${label}`, `
-      <form id="rpwd-form" class="modal-form">
-        <input id="rpwd-val" type="password" placeholder="New Password (min 4 chars)" minlength="4" required />
-        <button type="submit" class="btn primary">Update Password</button>
-      </form>
-    `);
-    $("#rpwd-form").onsubmit = async (e) => {
-      e.preventDefault();
-      try {
-        await api(`/api/admin/users/${uid}/reset-password`, { method: "POST", body: JSON.stringify({ password: $("#rpwd-val").value }) });
-        $("#modal-overlay").classList.add("hidden");
-        toast(`Password updated for ${label}`);
-        loadAudit();
-      } catch (err) { toast(err.message, true); }
-    };
-  };
-
   window.assignBed = async (bid) => {
     await api(`/api/admin/beds/${bid}`, { method: "PATCH", body: JSON.stringify({ patient_id: $(`#bed-p-${bid}`).value || null }) });
     toast("Bed updated");
