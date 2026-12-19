@@ -13,7 +13,15 @@
       <h2 style="margin:0;">🩺 Doctor Schedule</h2>
       <p class="muted" id="doc-info">Loading profile...</p>
     </div>
-    <button id="doc-avail-btn" class="btn primary">Toggle Availability</button>
+    <div class="form-row">
+      <select id="doc-filter">
+        <option value="all">All Appointments</option>
+        <option value="today">Today</option>
+        <option value="Assigned">Assigned / Pending</option>
+        <option value="Completed">Completed</option>
+      </select>
+      <button id="doc-avail-btn" class="btn primary">Toggle Availability</button>
+    </div>
   </div>
   <div class="card">
     <h3>Patients Routed to You</h3>
@@ -35,15 +43,17 @@
 {% block scripts %}
 <script>
   let myDocId = null;
+  let allDocAppts = [];
 
-  async function loadDoctorPortal() {
-    const data = await api("/api/doctor/me");
-    const doc = data.doctor;
-    if (doc) {
-      myDocId = doc.id;
-      $("#doc-info").textContent = `${doc.name} • ${doc.specialization} • Status: ${doc.available ? "Available" : "Unavailable"}`;
-    }
-    $("#doc-appts-body").innerHTML = data.appointments.map((a) => `
+  function renderDocAppts() {
+    const f = $("#doc-filter").value;
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const rows = allDocAppts.filter((a) => {
+      if (f === "today") return a.appointment_date === todayStr;
+      if (f === "Assigned" || f === "Completed") return a.status === f;
+      return true;
+    });
+    $("#doc-appts-body").innerHTML = rows.map((a) => `
       <tr>
         <td>${a.id}</td>
         <td>${esc(a.patient_name)}</td>
@@ -54,15 +64,45 @@
         <td>${statusBadge(a.status)}</td>
         <td class="form-row">
           <button class="btn" onclick="viewHistory(${a.patient_id}, '${esc(a.patient_name)}')">History</button>
-          <button class="btn success" onclick="setStatus(${a.id}, 'Completed')">Complete</button>
+          <button class="btn primary" onclick="openClinical(${a.id}, '${esc(a.patient_name)}')">Rx / Complete</button>
           <button class="btn danger" onclick="setStatus(${a.id}, 'Cancelled')">Cancel</button>
         </td>
       </tr>
-    `).join("") || `<tr><td colspan="8" class="muted">No appointments routed to you yet.</td></tr>`;
-
-    const heapRes = await api("/api/queues/emergency");
-    renderQueueReport("heap", heapRes, $("#heap-out"));
+    `).join("") || `<tr><td colspan="8" class="muted">No matching appointments.</td></tr>`;
   }
+
+  async function loadDoctorPortal() {
+    const data = await api("/api/doctor/me");
+    const doc = data.doctor;
+    if (doc) {
+      myDocId = doc.id;
+      $("#doc-info").textContent = `${doc.name} • ${doc.specialization} • Status: ${doc.available ? "Available" : "Unavailable"}`;
+    }
+    allDocAppts = data.appointments;
+    renderDocAppts();
+    renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
+  }
+
+  window.openClinical = (aid, pname) => {
+    openModal(`Diagnosis & Prescription — ${pname}`, `
+      <form id="clin-form" class="modal-form">
+        <input id="cl-diag" placeholder="Diagnosis (e.g. Viral Fever)" required />
+        <textarea id="cl-rx" rows="3" placeholder="Prescription (medicines, dosage, duration)" required></textarea>
+        <input id="cl-lab" placeholder="Lab Test Request (optional, e.g. CBC Blood Test)" />
+        <button type="submit" class="btn success">Save &amp; Mark Completed</button>
+      </form>
+    `);
+    $("#clin-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/doctor/appointments/${aid}/clinical`, {
+        method: "PATCH",
+        body: JSON.stringify({ diagnosis: $("#cl-diag").value, prescription: $("#cl-rx").value, lab_test: $("#cl-lab").value }),
+      });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Prescription saved & visit completed");
+      loadDoctorPortal();
+    };
+  };
 
   window.setStatus = async (id, status) => {
     await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
@@ -73,11 +113,12 @@
   window.viewHistory = async (pid, name) => {
     const rows = await api(`/api/patients/${pid}/history`);
     const html = rows.length
-      ? rows.map((a) => `<div class="step-item"><strong>${a.appointment_date}</strong> — ${esc(a.doctor_name)} (${esc(a.specialization)}) • <em>${esc(a.status)}</em><br/><span class="muted">${esc(a.notes || "No notes")}</span></div>`).join("")
+      ? rows.map((a) => `<div class="step-item"><strong>${a.appointment_date}</strong> — ${esc(a.doctor_name)} (${esc(a.specialization)}) • <em>${esc(a.status)}</em><br/><span class="muted">${esc(a.diagnosis ? "Dx: " + a.diagnosis : a.notes || "No notes")}</span></div>`).join("")
       : `<p class="muted">No past appointments.</p>`;
     openModal(`History — ${name}`, `<div class="dsa-visual">${html}</div>`);
   };
 
+  $("#doc-filter").onchange = renderDocAppts;
   $("#doc-avail-btn").onclick = async () => {
     if (!myDocId) return;
     await api(`/api/doctors/${myDocId}/availability`, { method: "PATCH" });

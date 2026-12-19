@@ -3,11 +3,12 @@
 
 {% block sidebar %}
 <button class="nav-btn active" data-panel="appointments">My Appointments</button>
-<button class="nav-btn" data-panel="card">My Medical Card</button>
+<button class="nav-btn" data-panel="profile">My Profile &amp; Card</button>
 {% endblock %}
 
 {% block content %}
 <section id="panel-appointments" class="panel active">
+  <div id="opd-banner" class="card hidden" style="border-left:4px solid var(--primary);"></div>
   <div class="card">
     <h3>Request an Appointment</h3>
     <p class="muted">Submit your preferred date and symptoms. Our Admin will route you to the right specialist.</p>
@@ -18,21 +19,32 @@
     </form>
   </div>
   <div class="card">
-    <h3>My Appointments</h3>
+    <h3>My Appointments &amp; Prescriptions</h3>
     <table>
-      <thead><tr><th>ID</th><th>Date</th><th>Assigned Doctor</th><th>Specialization</th><th>Notes</th><th>Status</th></tr></thead>
+      <thead><tr><th>ID</th><th>Date</th><th>Assigned Doctor</th><th>Notes / Rx</th><th>Billing</th><th>Status</th><th>Action</th></tr></thead>
       <tbody id="pa-body"></tbody>
     </table>
   </div>
 </section>
 
-<section id="panel-card" class="panel">
-  <div class="card">
-    <div class="row-between">
-      <h3>🏥 My Patient Card &amp; Invoice</h3>
-      <button class="btn primary no-print" onclick="window.print()">🖨️ Print Card</button>
+<section id="panel-profile" class="panel">
+  <div class="grid-2">
+    <div class="card">
+      <h3>Edit My Profile</h3>
+      <form id="prof-form" class="modal-form">
+        <input type="number" id="pp-age" placeholder="Age" required />
+        <input type="text" id="pp-phone" placeholder="Phone" />
+        <input type="text" id="pp-disease" placeholder="Primary Health Concern" required />
+        <button type="submit" class="btn primary">Update Profile</button>
+      </form>
     </div>
-    <div id="pa-card" class="invoice-box">Loading...</div>
+    <div class="card">
+      <div class="row-between">
+        <h3>🏥 My Patient Card</h3>
+        <button class="btn primary no-print" onclick="window.print()">🖨️ Print Card</button>
+      </div>
+      <div id="pa-card" class="invoice-box">Loading...</div>
+    </div>
   </div>
 </section>
 {% endblock %}
@@ -42,41 +54,64 @@
   async function loadPatientPortal() {
     const data = await api("/api/patient/me");
     const p = data.patient;
+    if (data.opd_status) {
+      $("#opd-banner").classList.remove("hidden");
+      $("#opd-banner").innerHTML = `<strong>🎫 Live OPD Queue:</strong> Your Token is <strong>#${data.opd_status.token}</strong> (${data.opd_status.ahead} patient(s) ahead of you).`;
+    } else {
+      $("#opd-banner").classList.add("hidden");
+    }
     if (p) {
+      $("#pp-age").value = p.age;
+      $("#pp-phone").value = p.phone || "";
+      $("#pp-disease").value = p.disease;
       $("#pa-card").innerHTML = `
         <p><strong>Patient ID:</strong> #${p.id}</p>
         <p><strong>Name:</strong> ${esc(p.name)} (${p.age} yrs, ${esc(p.gender)})</p>
         <p><strong>Phone:</strong> ${esc(p.phone || "N/A")}</p>
         <p><strong>Primary Concern:</strong> ${esc(p.disease)}</p>
-        <hr/>
-        <p><strong>Standard Consultation Fee:</strong> $50.00</p>
       `;
     }
     $("#pa-body").innerHTML = data.appointments.map((a) => `
       <tr>
         <td>${a.id}</td>
         <td>${a.appointment_date}</td>
-        <td>${esc(a.doctor_name)}</td>
-        <td>${esc(a.specialization)}</td>
-        <td>${esc(a.notes || "")}</td>
+        <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span></td>
+        <td>
+          ${esc(a.notes || "")}
+          ${a.diagnosis ? `<br/><strong>Dx:</strong> ${esc(a.diagnosis)}` : ""}
+          ${a.prescription ? `<br/><strong>Rx:</strong> ${esc(a.prescription)}` : ""}
+          ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}` : ""}
+        </td>
+        <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
         <td>${statusBadge(a.status)}</td>
+        <td>
+          ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : "—"}
+        </td>
       </tr>
-    `).join("") || `<tr><td colspan="6" class="muted">No appointments requested yet.</td></tr>`;
+    `).join("") || `<tr><td colspan="7" class="muted">No appointments requested yet.</td></tr>`;
   }
+
+  window.cancelAppt = async (id) => {
+    await api(`/api/patient/appointments/${id}/cancel`, { method: "PATCH" });
+    toast("Appointment cancelled");
+    loadPatientPortal();
+  };
 
   $("#req-appt-form").onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api("/api/patient/me", {
-        method: "POST",
-        body: JSON.stringify({ appointment_date: $("#pa-date").value, notes: $("#pa-notes").value }),
-      });
+      await api("/api/patient/me", { method: "POST", body: JSON.stringify({ appointment_date: $("#pa-date").value, notes: $("#pa-notes").value }) });
       e.target.reset();
       toast("Appointment requested! Admin will route it to a doctor.");
       loadPatientPortal();
-    } catch (err) {
-      toast(err.message, true);
-    }
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#prof-form").onsubmit = async (e) => {
+    e.preventDefault();
+    await api("/api/patient/profile", { method: "PUT", body: JSON.stringify({ age: $("#pp-age").value, phone: $("#pp-phone").value, disease: $("#pp-disease").value }) });
+    toast("Profile updated");
+    loadPatientPortal();
   };
 
   loadPatientPortal();

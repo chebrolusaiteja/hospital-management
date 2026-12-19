@@ -3,8 +3,9 @@
 
 {% block sidebar %}
 <button class="nav-btn active" data-panel="queues">Emergency &amp; OPD</button>
-<button class="nav-btn" data-panel="routing">Appointment Routing</button>
-<button class="nav-btn" data-panel="patients">Patients</button>
+<button class="nav-btn" data-panel="walkin">Quick Walk-In</button>
+<button class="nav-btn" data-panel="routing">Routing &amp; Billing</button>
+<button class="nav-btn" data-panel="docboard">Doctor Availability</button>
 {% endblock %}
 
 {% block content %}
@@ -32,33 +33,37 @@
   </div>
 </section>
 
+<section id="panel-walkin" class="panel">
+  <div class="card">
+    <h3>⚡ One-Click Walk-In Check-In + OPD Token</h3>
+    <p class="muted">Registers the patient in PostgreSQL and immediately issues an OPD Token via the C queue.</p>
+    <form id="walkin-form" class="form-row">
+      <input type="text" id="wk-name" placeholder="Patient Name" required />
+      <input type="number" id="wk-age" placeholder="Age" required />
+      <select id="wk-gender"><option>Male</option><option>Female</option><option>Other</option></select>
+      <input type="text" id="wk-disease" placeholder="Symptoms / Disease" required />
+      <input type="text" id="wk-phone" placeholder="Phone" />
+      <button type="submit" class="btn primary">Check In &amp; Issue Token</button>
+    </form>
+  </div>
+</section>
+
 <section id="panel-routing" class="panel">
   <div class="card">
-    <h3>Route &amp; Manage Appointments</h3>
+    <h3>Route Appointments &amp; Collect Payment</h3>
     <table>
-      <thead><tr><th>ID</th><th>Patient</th><th>Disease</th><th>Doctor</th><th>Date</th><th>Status</th><th>Route to Doctor</th></tr></thead>
+      <thead><tr><th>ID</th><th>Patient</th><th>Doctor</th><th>Date</th><th>Status</th><th>Billing</th><th>Route / Pay</th></tr></thead>
       <tbody id="rec-appts-body"></tbody>
     </table>
   </div>
 </section>
 
-<section id="panel-patients" class="panel">
+<section id="panel-docboard" class="panel">
   <div class="card">
-    <h3>Check-In New Patient</h3>
-    <form id="rec-p-form" class="form-row">
-      <input type="text" id="rp-name" placeholder="Name" required />
-      <input type="number" id="rp-age" placeholder="Age" required />
-      <select id="rp-gender"><option>Male</option><option>Female</option><option>Other</option></select>
-      <input type="text" id="rp-disease" placeholder="Disease" required />
-      <input type="text" id="rp-phone" placeholder="Phone" />
-      <button type="submit" class="btn primary">Check In</button>
-    </form>
-  </div>
-  <div class="card">
-    <h3>Patients</h3>
+    <h3>🩺 Live Doctor Availability Board</h3>
     <table>
-      <thead><tr><th>ID</th><th>Name</th><th>Age</th><th>Gender</th><th>Disease</th><th>Phone</th></tr></thead>
-      <tbody id="rec-p-body"></tbody>
+      <thead><tr><th>ID</th><th>Doctor</th><th>Specialization</th><th>Phone</th><th>Status</th></tr></thead>
+      <tbody id="rec-docs-body"></tbody>
     </table>
   </div>
 </section>
@@ -66,25 +71,27 @@
 
 {% block scripts %}
 <script>
-  let docsList = [];
-
   async function loadReceptionist() {
-    docsList = await api("/api/doctors");
-    const appts = await api("/api/appointments");
+    const docsList = await api("/api/doctors");
     const docOpts = docsList.map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.specialization)})</option>`).join("");
+    $("#rec-docs-body").innerHTML = docsList.map((d) => `
+      <tr><td>${d.id}</td><td>${esc(d.name)}</td><td>${esc(d.specialization)}</td><td>${esc(d.phone || "")}</td>
+      <td><span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span></td></tr>
+    `).join("");
+
+    const appts = await api("/api/appointments");
     $("#rec-appts-body").innerHTML = appts.map((a) => `
       <tr>
-        <td>${a.id}</td><td>${esc(a.patient_name)}</td><td>${esc(a.disease)}</td>
-        <td>${esc(a.doctor_name)}</td><td>${a.appointment_date}</td><td>${statusBadge(a.status)}</td>
+        <td>${a.id}</td><td>${esc(a.patient_name)}</td><td>${esc(a.doctor_name)}</td><td>${a.appointment_date}</td>
+        <td>${statusBadge(a.status)}</td>
+        <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
         <td class="form-row">
           <select id="rd-${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">Route</button>
+          ${!a.paid ? `<button class="btn success" onclick="markPaid(${a.id})">Mark Paid</button>` : ""}
         </td>
       </tr>
     `).join("");
-
-    const pts = await api("/api/patients");
-    $("#rec-p-body").innerHTML = pts.map((p) => `<tr><td>${p.id}</td><td>${esc(p.name)}</td><td>${p.age}</td><td>${esc(p.gender)}</td><td>${esc(p.disease)}</td><td>${esc(p.phone || "")}</td></tr>`).join("");
 
     renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
     renderQueueReport("queue", await api("/api/queues/opd"), $("#opd-out"));
@@ -95,15 +102,20 @@
     toast("Appointment routed to doctor");
     loadReceptionist();
   };
+  window.markPaid = async (id) => {
+    await api(`/api/appointments/${id}/pay`, { method: "PATCH", body: JSON.stringify({ fee: 50 }) });
+    toast("Payment recorded");
+    loadReceptionist();
+  };
 
-  $("#rec-p-form").onsubmit = async (e) => {
+  $("#walkin-form").onsubmit = async (e) => {
     e.preventDefault();
-    await api("/api/patients", {
+    const res = await api("/api/receptionist/walkin", {
       method: "POST",
-      body: JSON.stringify({ name: $("#rp-name").value, age: $("#rp-age").value, gender: $("#rp-gender").value, disease: $("#rp-disease").value, phone: $("#rp-phone").value }),
+      body: JSON.stringify({ name: $("#wk-name").value, age: $("#wk-age").value, gender: $("#wk-gender").value, disease: $("#wk-disease").value, phone: $("#wk-phone").value }),
     });
     e.target.reset();
-    toast("Patient checked in");
+    toast(`Checked in! Issued OPD Token #${res.token}`);
     loadReceptionist();
   };
 

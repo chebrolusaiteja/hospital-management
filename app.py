@@ -1,8 +1,10 @@
+import csv
+import io
 import json
 import os
 import subprocess
 from functools import wraps
-from flask import Flask, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, session
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -21,6 +23,10 @@ def get_db():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL environment variable is not set")
     return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+
+
+def log_audit(cur, actor, action):
+    cur.execute("INSERT INTO audit_logs (actor, action) VALUES (%s, %s)", (actor, action))
 
 
 def init_db():
@@ -72,10 +78,33 @@ def init_db():
             doctor_id INT REFERENCES doctors(id) ON DELETE CASCADE,
             appointment_date DATE NOT NULL DEFAULT CURRENT_DATE,
             status VARCHAR(32) DEFAULT 'Pending Routing',
-            notes TEXT
+            notes TEXT,
+            diagnosis TEXT,
+            prescription TEXT,
+            lab_test VARCHAR(120),
+            fee NUMERIC(10,2) DEFAULT 50.00,
+            paid BOOLEAN DEFAULT FALSE
         );
         ALTER TABLE appointments ALTER COLUMN doctor_id DROP NOT NULL;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS diagnosis TEXT;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS prescription TEXT;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_test VARCHAR(120);
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS fee NUMERIC(10,2) DEFAULT 50.00;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS paid BOOLEAN DEFAULT FALSE;
 
+        CREATE TABLE IF NOT EXISTS beds (
+            id SERIAL PRIMARY KEY,
+            ward VARCHAR(32) NOT NULL,
+            bed_number VARCHAR(16) UNIQUE NOT NULL,
+            patient_id INT REFERENCES patients(id) ON DELETE SET NULL,
+            status VARCHAR(16) DEFAULT 'Available'
+        );
+        CREATE TABLE IF NOT EXISTS audit_logs (
+            id SERIAL PRIMARY KEY,
+            actor VARCHAR(64) NOT NULL,
+            action TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS emergency_queue (
             id SERIAL PRIMARY KEY,
             priority INT NOT NULL,
@@ -111,6 +140,12 @@ def init_db():
         doc_id = cur.fetchone()["id"]
         cur.execute("UPDATE users SET doctor_id = %s, full_name = COALESCE(full_name, %s), specialization = COALESCE(specialization, %s) WHERE id = %s",
                     (doc_id, "Dr. Sarah Jenkins", "General Medicine", doc_user["id"]))
+
+    cur.execute("SELECT COUNT(*) AS count FROM beds")
+    if cur.fetchone()["count"] == 0:
+        for ward, bnum in [("ICU", "ICU-1"), ("ICU", "ICU-2"), ("General", "GEN-1"), ("General", "GEN-2")]:
+            cur.execute("INSERT INTO beds (ward, bed_number) VALUES (%s, %s)", (ward, bnum))
+
     conn.commit()
     cur.close()
     conn.close()
@@ -151,23 +186,17 @@ def run_c_engine(op, args):
 @app.route("/")
 def index():
     user = session.get("user")
-    if not user:
-        return redirect("/login")
-    return redirect(ROLE_HOME.get(user.get("role"), "/login"))
+    return redirect(ROLE_HOME.get(user.get("role"), "/login")) if user else redirect("/login")
 
 
 @app.route("/login")
 def login_page():
-    if session.get("user"):
-        return redirect("/")
-    return render_template("login.html")
+    return redirect("/") if session.get("user") else render_template("login.html")
 
 
 @app.route("/register")
 def register_page():
-    if session.get("user"):
-        return redirect("/")
-    return render_template("register.html")
+    return redirect("/") if session.get("user") else render_template("register.html")
 
 
 @app.route("/admin")
@@ -190,7 +219,7 @@ def receptionist_page():
     return portal_page("Receptionist", "receptionist.html")
 
 
-# ---------- Auth & Registration APIs ----------
+# ---------- Auth & Registration ----------
 @app.route("/api/login", methods=["POST"])
 def login():
     d = request.get_json(force=True)
@@ -242,6 +271,7 @@ def register():
                 "INSERT INTO users (username, password_hash, role, status, full_name, phone, patient_id) VALUES (%s, %s, 'Patient', 'Approved', %s, %s, %s)",
                 (username, generate_password_hash(password), full_name, d.get("phone", ""), pid),
             )
+            log_audit(cur, username, f"Patient self-registered: {full_name}")
             conn.commit()
             msg = "Patient account created! You can sign in now."
         else:
@@ -249,6 +279,7 @@ def register():
                 "INSERT INTO users (username, password_hash, role, status, full_name, specialization, phone, license_no) VALUES (%s, %s, %s, 'Pending', %s, %s, %s, %s)",
                 (username, generate_password_hash(password), role, full_name, d.get("specialization", ""), d.get("phone", ""), d.get("license_no", "")),
             )
+            log_audit(cur, username, f"Submitted {role} application: {full_name}")
             conn.commit()
             msg = f"{role} application submitted! An Admin will review and approve your account."
     except psycopg2.IntegrityError:
@@ -272,7 +303,7 @@ def me():
     return jsonify({"user": session.get("user")})
 
 
-# ---------- Admin Doctor Onboarding & Approvals ----------
+# ---------- Admin: Approvals, Doctors, Beds, Audit, Export ----------
 @app.route("/api/admin/applications", methods=["GET"])
 @login_required(roles=["Admin"])
 def list_applications():
@@ -310,6 +341,7 @@ def decide_application(uid):
         doc_id = cur.fetchone()["id"]
 
     cur.execute("UPDATE users SET status = %s, doctor_id = %s WHERE id = %s", (decision, doc_id, uid))
+    log_audit(cur, session["user"]["username"], f"{decision} {u['role']} application for {u['full_name'] or u['username']}")
     conn.commit()
     cur.close()
     conn.close()
@@ -336,6 +368,7 @@ def admin_create_doctor():
             "INSERT INTO users (username, password_hash, role, status, full_name, specialization, phone, doctor_id) VALUES (%s, %s, 'Doctor', 'Approved', %s, %s, %s, %s)",
             (username, generate_password_hash(password), name, spec, phone, doc["id"]),
         )
+        log_audit(cur, session["user"]["username"], f"Added Doctor {name} ({spec})")
         conn.commit()
     except psycopg2.IntegrityError:
         conn.rollback()
@@ -359,6 +392,79 @@ def list_receptionists():
     return jsonify(rows)
 
 
+@app.route("/api/admin/beds", methods=["GET"])
+@login_required(roles=["Admin", "Receptionist"])
+def list_beds():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT b.*, p.name AS patient_name
+        FROM beds b LEFT JOIN patients p ON b.patient_id = p.id
+        ORDER BY b.id ASC
+    """)
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/beds/<int:bid>", methods=["PATCH"])
+@login_required(roles=["Admin", "Receptionist"])
+def update_bed(bid):
+    d = request.get_json(force=True)
+    pid = d.get("patient_id")
+    status = "Occupied" if pid else "Available"
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("UPDATE beds SET patient_id = %s, status = %s WHERE id = %s RETURNING *", (int(pid) if pid else None, status, bid))
+    row = cur.fetchone()
+    log_audit(cur, session["user"]["username"], f"Bed #{bid} set to {status}")
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row)
+
+
+@app.route("/api/admin/audit", methods=["GET"])
+@login_required(roles=["Admin"])
+def get_audit_logs():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("SELECT id, actor, action, created_at::text FROM audit_logs ORDER BY id DESC LIMIT 25")
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/export/<kind>")
+@login_required(roles=["Admin"])
+def export_csv(kind):
+    conn = get_db()
+    cur = conn.cursor()
+    if kind == "patients":
+        cur.execute("SELECT id, name, age, gender, disease, phone, created_at FROM patients ORDER BY id DESC")
+    elif kind == "appointments":
+        cur.execute("""
+            SELECT a.id, p.name AS patient, COALESCE(d.name, 'Unassigned') AS doctor, a.appointment_date, a.status, a.fee, a.paid
+            FROM appointments a JOIN patients p ON a.patient_id = p.id LEFT JOIN doctors d ON a.doctor_id = d.id ORDER BY a.id DESC
+        """)
+    else:
+        cur.close()
+        conn.close()
+        return jsonify({"error": "Invalid export type"}), 400
+    rows = cur.fetchall()
+    cur.close()
+    conn.close()
+
+    buf = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(buf, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    return Response(buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={kind}.csv"})
+
+
 # ---------- Patients, Doctors, Appointments ----------
 @app.route("/api/patients", methods=["GET", "POST"])
 @login_required(roles=["Admin", "Doctor", "Receptionist"])
@@ -372,6 +478,7 @@ def patients():
             (d["name"], int(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
         )
         row = cur.fetchone()
+        log_audit(cur, session["user"]["username"], f"Added patient {d['name']}")
         conn.commit()
         cur.close()
         conn.close()
@@ -392,6 +499,7 @@ def modify_patient(pid):
     cur = conn.cursor()
     if request.method == "DELETE":
         cur.execute("DELETE FROM patients WHERE id = %s", (pid,))
+        log_audit(cur, session["user"]["username"], f"Deleted patient #{pid}")
         conn.commit()
         cur.close()
         conn.close()
@@ -414,7 +522,8 @@ def patient_history(pid):
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
-        SELECT a.id, a.appointment_date, a.status, a.notes, COALESCE(d.name, 'Unassigned') AS doctor_name, COALESCE(d.specialization, 'Pending Routing') AS specialization
+        SELECT a.id, a.appointment_date, a.status, a.notes, a.diagnosis, a.prescription, a.lab_test,
+               COALESCE(d.name, 'Unassigned') AS doctor_name, COALESCE(d.specialization, 'Pending Routing') AS specialization
         FROM appointments a
         LEFT JOIN doctors d ON a.doctor_id = d.id
         WHERE a.patient_id = %s
@@ -465,8 +574,8 @@ def appointments():
         doc_id = int(d["doctor_id"]) if d.get("doctor_id") else None
         status = "Assigned" if doc_id else "Pending Routing"
         cur.execute(
-            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes) VALUES (%s, %s, %s, %s, %s) RETURNING *",
-            (int(d["patient_id"]), doc_id, d.get("appointment_date"), status, d.get("notes", "")),
+            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *",
+            (int(d["patient_id"]), doc_id, d.get("appointment_date"), status, d.get("notes", ""), float(d.get("fee", 50.0))),
         )
         row = cur.fetchone()
         conn.commit()
@@ -502,6 +611,23 @@ def route_appointment(aid):
     cur = conn.cursor()
     cur.execute("UPDATE appointments SET doctor_id = %s, status = 'Assigned' WHERE id = %s RETURNING *", (doc_id, aid))
     row = cur.fetchone()
+    log_audit(cur, session["user"]["username"], f"Routed appointment #{aid} to doctor #{doc_id}")
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row)
+
+
+@app.route("/api/appointments/<int:aid>/pay", methods=["PATCH"])
+@login_required(roles=["Admin", "Receptionist"])
+def pay_appointment(aid):
+    d = request.get_json(force=True)
+    fee = float(d.get("fee", 50.0))
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("UPDATE appointments SET paid = TRUE, fee = %s WHERE id = %s RETURNING *", (fee, aid))
+    row = cur.fetchone()
+    log_audit(cur, session["user"]["username"], f"Marked appointment #{aid} paid (${fee:.2f})")
     conn.commit()
     cur.close()
     conn.close()
@@ -551,6 +677,25 @@ def doctor_me():
     return jsonify({"doctor": doc, "appointments": appts})
 
 
+@app.route("/api/doctor/appointments/<int:aid>/clinical", methods=["PATCH"])
+@login_required(roles=["Doctor"])
+def save_clinical_notes(aid):
+    d = request.get_json(force=True)
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        UPDATE appointments
+        SET diagnosis = %s, prescription = %s, lab_test = %s, status = 'Completed'
+        WHERE id = %s AND doctor_id = %s
+        RETURNING *
+    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), aid, session["user"].get("doctor_id")))
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row)
+
+
 @app.route("/api/patient/me", methods=["GET", "POST"])
 @login_required(roles=["Patient"])
 def patient_me():
@@ -579,9 +724,75 @@ def patient_me():
         ORDER BY a.appointment_date DESC, a.id DESC
     """, (pid,))
     appts = cur.fetchall()
+    cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
+    opd_rows = cur.fetchall()
+    opd_pos = next(({"token": r["token"], "ahead": idx} for idx, r in enumerate(opd_rows) if patient and r["name"].lower() == patient["name"].lower()), None)
     cur.close()
     conn.close()
-    return jsonify({"patient": patient, "appointments": appts})
+    return jsonify({"patient": patient, "appointments": appts, "opd_status": opd_pos})
+
+
+@app.route("/api/patient/profile", methods=["PUT"])
+@login_required(roles=["Patient"])
+def update_patient_profile():
+    pid = session["user"].get("patient_id")
+    d = request.get_json(force=True)
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE patients SET age=%s, phone=%s, disease=%s WHERE id=%s RETURNING *",
+        (int(d["age"]), d.get("phone", ""), d.get("disease", ""), pid),
+    )
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row)
+
+
+@app.route("/api/patient/appointments/<int:aid>/cancel", methods=["PATCH"])
+@login_required(roles=["Patient"])
+def cancel_own_appointment(aid):
+    pid = session["user"].get("patient_id")
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE appointments SET status = 'Cancelled' WHERE id = %s AND patient_id = %s AND status IN ('Pending Routing', 'Assigned') RETURNING *",
+        (aid, pid),
+    )
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row or {"error": "Cannot cancel this appointment"}), 200 if row else 400
+
+
+# ---------- Receptionist Quick Walk-In ----------
+@app.route("/api/receptionist/walkin", methods=["POST"])
+@login_required(roles=["Admin", "Receptionist"])
+def walkin_checkin():
+    d = request.get_json(force=True)
+    name = d["name"].strip()
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO patients (name, age, gender, disease, phone) VALUES (%s, %s, %s, %s, %s) RETURNING *",
+        (name, int(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
+    )
+    patient = cur.fetchone()
+    cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
+    rows = cur.fetchall()
+    csv_q = ",".join(f"{r['token']}:{r['name']}" for r in rows)
+    next_token = max((r["token"] for r in rows), default=100) + 1
+    res = run_c_engine("queue", ["enqueue", csv_q, next_token, name.replace(",", " ").replace(":", " ")])
+    cur.execute("DELETE FROM opd_queue")
+    for item in res["result"]:
+        cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
+    log_audit(cur, session["user"]["username"], f"Walk-in check-in + OPD Token #{next_token} for {name}")
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify({"patient": patient, "token": next_token, "opd": res}), 201
 
 
 # ---------- Dashboard & C Queues ----------
@@ -600,6 +811,10 @@ def dashboard():
     pending_apps = cur.fetchone()["count"]
     cur.execute("SELECT COUNT(*) AS count FROM emergency_queue")
     emergency_count = cur.fetchone()["count"]
+    cur.execute("SELECT COALESCE(SUM(fee), 0)::float AS total FROM appointments WHERE paid = TRUE")
+    total_revenue = cur.fetchone()["total"]
+    cur.execute("SELECT COUNT(*) AS count FROM beds WHERE status = 'Occupied'")
+    occupied_beds = cur.fetchone()["count"]
     cur.execute("SELECT created_at::text AS day, COUNT(*) AS count FROM patients GROUP BY created_at ORDER BY created_at DESC LIMIT 7")
     patients_per_day = cur.fetchall()
     cur.execute("SELECT disease, COUNT(*) AS count FROM patients GROUP BY disease ORDER BY count DESC LIMIT 6")
@@ -612,6 +827,8 @@ def dashboard():
         "pending_routes": pending_routes,
         "pending_apps": pending_apps,
         "emergency_count": emergency_count,
+        "total_revenue": total_revenue,
+        "occupied_beds": occupied_beds,
         "patients_per_day": list(reversed(patients_per_day)),
         "common_diseases": common_diseases,
     })
@@ -624,14 +841,14 @@ def emergency_queue_api():
     cur = conn.cursor()
     cur.execute("SELECT priority, name FROM emergency_queue ORDER BY id ASC")
     rows = cur.fetchall()
-    csv = ",".join(f"{r['priority']}:{r['name']}" for r in rows)
+    csv_q = ",".join(f"{r['priority']}:{r['name']}" for r in rows)
     if request.method == "GET":
         cur.close()
         conn.close()
         return jsonify({"steps": [], "result": rows})
     d = request.get_json(force=True)
     action = d.get("action", "list")
-    args = [action, csv]
+    args = [action, csv_q]
     if action == "push":
         args.extend([int(d.get("priority", 5)), d.get("name", "Patient").replace(",", " ").replace(":", " ")])
     res = run_c_engine("heap", args)
@@ -651,16 +868,16 @@ def opd_queue_api():
     cur = conn.cursor()
     cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
     rows = cur.fetchall()
-    csv = ",".join(f"{r['token']}:{r['name']}" for r in rows)
+    csv_q = ",".join(f"{r['token']}:{r['name']}" for r in rows)
     if request.method == "GET":
         cur.close()
         conn.close()
         return jsonify({"steps": [], "result": rows})
     d = request.get_json(force=True)
     action = d.get("action", "list")
-    args = [action, csv]
+    args = [action, csv_q]
     if action == "enqueue":
-        next_token = (max((r["token"] for r in rows), default=100) + 1)
+        next_token = max((r["token"] for r in rows), default=100) + 1
         args.extend([next_token, d.get("name", "Patient").replace(",", " ").replace(":", " ")])
     res = run_c_engine("queue", args)
     cur.execute("DELETE FROM opd_queue")
