@@ -95,8 +95,9 @@ def init_db():
         "INSERT INTO users (username, password_hash, role, status, full_name) VALUES (%s, %s, %s, 'Approved', %s) ON CONFLICT (username) DO NOTHING",
         ("receptionist", generate_password_hash("recep123"), "Receptionist", "Front Desk Reception"),
     )
-    cur.execute("SELECT id FROM users WHERE username = 'doctor'")
-    if not cur.fetchone():
+    cur.execute("SELECT id, doctor_id FROM users WHERE username = 'doctor'")
+    doc_user = cur.fetchone()
+    if not doc_user:
         cur.execute("INSERT INTO doctors (name, specialization, phone) VALUES (%s, %s, %s) RETURNING id",
                     ("Dr. Sarah Jenkins", "General Medicine", "555-0101"))
         doc_id = cur.fetchone()["id"]
@@ -104,6 +105,12 @@ def init_db():
             "INSERT INTO users (username, password_hash, role, status, full_name, specialization, doctor_id) VALUES (%s, %s, %s, 'Approved', %s, %s, %s)",
             ("doctor", generate_password_hash("doctor123"), "Doctor", "Dr. Sarah Jenkins", "General Medicine", doc_id),
         )
+    elif not doc_user["doctor_id"]:
+        cur.execute("INSERT INTO doctors (name, specialization, phone) VALUES (%s, %s, %s) RETURNING id",
+                    ("Dr. Sarah Jenkins", "General Medicine", "555-0101"))
+        doc_id = cur.fetchone()["id"]
+        cur.execute("UPDATE users SET doctor_id = %s, full_name = COALESCE(full_name, %s), specialization = COALESCE(specialization, %s) WHERE id = %s",
+                    (doc_id, "Dr. Sarah Jenkins", "General Medicine", doc_user["id"]))
     conn.commit()
     cur.close()
     conn.close()
