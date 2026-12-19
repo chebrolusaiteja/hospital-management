@@ -10,7 +10,7 @@
 <section id="panel-my-appts" class="panel active">
   <div class="card row-between">
     <div>
-      <h2 style="margin:0;">🩺 Doctor Schedule</h2>
+      <h2 style="margin:0;">Doctor Schedule</h2>
       <p class="muted" id="doc-info">Loading profile...</p>
     </div>
     <div class="form-row">
@@ -34,7 +34,7 @@
 
 <section id="panel-emergency" class="panel">
   <div class="card">
-    <h3>🚨 Emergency Queue (C Min-Heap)</h3>
+    <h3>Emergency Queue (C Min-Heap)</h3>
     <div id="heap-out" class="dsa-visual"><p class="muted">Loading...</p></div>
   </div>
 </section>
@@ -65,7 +65,7 @@
         <td class="form-row">
           <button class="btn" onclick="viewHistory(${a.patient_id}, '${esc(a.patient_name)}')">History</button>
           <button class="btn primary" onclick="openClinical(${a.id}, '${esc(a.patient_name)}')">Rx / Complete</button>
-          ${(a.diagnosis || a.prescription) ? `<button class="btn" onclick="printRx(${a.id})">🖨️ Print Rx</button>` : ""}
+          ${(a.diagnosis || a.prescription) ? `<button class="btn" onclick="printRx(${a.id})">Print Rx</button>` : ""}
           <button class="btn danger" onclick="setStatus(${a.id}, 'Cancelled')">Cancel</button>
         </td>
       </tr>
@@ -115,7 +115,7 @@
   window.printRx = (aid) => {
     const a = allDocAppts.find((x) => x.id === aid);
     if (!a) return;
-    openModal("🏥 MediCore Prescription Slip", `
+    openModal("MediCore Prescription Slip", `
       <div class="invoice-box">
         <p><strong>Patient:</strong> ${esc(a.patient_name)} (${a.age} yrs, ${esc(a.gender)})</p>
         <p><strong>Date:</strong> ${a.appointment_date}</p>
@@ -125,7 +125,7 @@
         <p><strong>Prescription (Rx):</strong> ${esc(a.prescription || "—")}</p>
         ${a.lab_test ? `<p><strong>Lab Test:</strong> ${esc(a.lab_test)}${a.lab_result ? ` — <em>${esc(a.lab_result)}</em>` : ""}</p>` : ""}
       </div>
-      <button class="btn primary no-print" style="margin-top:12px;" onclick="window.print()">🖨️ Print Now</button>
+      <button class="btn primary no-print" style="margin-top:12px;" onclick="window.print()">Print Now</button>
     `);
   };
 

@@ -25,6 +25,20 @@ function openModal(title, html) {
   $("#modal-body").innerHTML = html;
   $("#modal-overlay").classList.remove("hidden");
 }
+function confirmAction(message, onConfirm) {
+  openModal("Confirm Action", `
+    <p class="muted" style="margin-bottom:16px;">${esc(message)}</p>
+    <div class="form-row" style="justify-content:flex-end;">
+      <button type="button" class="btn" id="cfm-cancel">Cancel</button>
+      <button type="button" class="btn danger" id="cfm-ok">Confirm</button>
+    </div>
+  `);
+  $("#cfm-cancel").onclick = () => $("#modal-overlay").classList.add("hidden");
+  $("#cfm-ok").onclick = async () => {
+    $("#modal-overlay").classList.add("hidden");
+    await onConfirm();
+  };
+}
 if ($("#modal-close")) {
   $("#modal-close").onclick = () => $("#modal-overlay").classList.add("hidden");
 }

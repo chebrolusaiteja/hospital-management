@@ -41,8 +41,8 @@
     </div>
     <div class="card">
       <div class="row-between">
-        <h3>🏥 My Patient Card</h3>
-        <button class="btn primary no-print" onclick="window.print()">🖨️ Print Card</button>
+        <h3>My Patient Card</h3>
+        <button class="btn primary no-print" onclick="window.print()">Print Card</button>
       </div>
       <div id="pa-card" class="invoice-box">Loading...</div>
     </div>
@@ -57,13 +57,13 @@
     const p = data.patient;
     if (data.assigned_bed) {
       $("#bed-banner").classList.remove("hidden");
-      $("#bed-banner").innerHTML = `<strong>🛏️ Admitted Ward &amp; Bed:</strong> ${esc(data.assigned_bed.ward)} — Bed <strong>${esc(data.assigned_bed.bed_number)}</strong>`;
+      $("#bed-banner").innerHTML = `<strong>Admitted Ward &amp; Bed:</strong> ${esc(data.assigned_bed.ward)} — Bed <strong>${esc(data.assigned_bed.bed_number)}</strong>`;
     } else {
       $("#bed-banner").classList.add("hidden");
     }
     if (data.opd_status) {
       $("#opd-banner").classList.remove("hidden");
-      $("#opd-banner").innerHTML = `<strong>🎫 Live OPD Queue:</strong> Your Token is <strong>#${data.opd_status.token}</strong> (${data.opd_status.ahead} patient(s) ahead of you).`;
+      $("#opd-banner").innerHTML = `<strong>Live OPD Queue:</strong> Your Token is <strong>#${data.opd_status.token}</strong> (${data.opd_status.ahead} patient(s) ahead of you).`;
     } else {
       $("#opd-banner").classList.add("hidden");
     }

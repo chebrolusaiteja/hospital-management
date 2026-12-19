@@ -27,7 +27,7 @@
     <div class="card"><h3>Active Emergencies</h3><p id="st-emergencies" class="stat-num">0</p></div>
   </div>
   <div class="card row-between">
-    <strong>📥 Export Hospital Reports</strong>
+    <strong>Export Hospital Reports</strong>
     <div class="form-row">
       <a href="/api/admin/export/patients" class="btn primary">Export Patients CSV</a>
       <a href="/api/admin/export/appointments" class="btn primary">Export Appointments CSV</a>
@@ -44,7 +44,7 @@
 <section id="panel-routing" class="panel">
   <div class="card">
     <div class="row-between">
-      <h3>🔀 Route Patient Appointments to Doctors</h3>
+      <h3>Route Patient Appointments to Doctors</h3>
       <input type="search" id="a-search" placeholder="Search patient, doctor, disease..." />
     </div>
     <table>
@@ -57,7 +57,7 @@
 <!-- Staff Approvals -->
 <section id="panel-approvals" class="panel">
   <div class="card">
-    <h3>✅ Pending Doctor &amp; Receptionist Applications</h3>
+    <h3>Pending Doctor &amp; Receptionist Applications</h3>
     <table>
       <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Specialization</th><th>License</th><th>Phone</th><th>Username</th><th>Decision</th></tr></thead>
       <tbody id="apps-body"></tbody>
@@ -68,7 +68,7 @@
 <!-- Beds & Wards -->
 <section id="panel-beds" class="panel">
   <div class="card">
-    <h3>➕ Add Bed</h3>
+    <h3>Add Bed</h3>
     <form id="add-bed-form" class="form-row">
       <select id="nb-ward"><option>ICU</option><option>General</option><option>Emergency</option></select>
       <input type="text" id="nb-num" placeholder="Bed Number (e.g. ICU-3)" required />
@@ -76,7 +76,7 @@
     </form>
   </div>
   <div class="card">
-    <h3>🛏️ Ward &amp; Bed Occupancy</h3>
+    <h3>Ward &amp; Bed Occupancy</h3>
     <table>
       <thead><tr><th>Bed</th><th>Ward</th><th>Status</th><th>Assigned Patient</th><th>Action</th></tr></thead>
       <tbody id="beds-body"></tbody>
@@ -145,7 +145,7 @@
 <!-- Audit Log -->
 <section id="panel-audit" class="panel">
   <div class="card">
-    <h3>📜 Recent Activity &amp; Audit Log</h3>
+    <h3>Recent Activity &amp; Audit Log</h3>
     <table>
       <thead><tr><th>ID</th><th>User</th><th>Action</th><th>Timestamp</th></tr></thead>
       <tbody id="audit-body"></tbody>
@@ -311,19 +311,21 @@
     toast("Bed updated");
     loadAll();
   };
-  window.delBed = async (bid) => {
-    if (!confirm("Delete this unoccupied bed?")) return;
-    try {
-      await api(`/api/admin/beds/${bid}`, { method: "DELETE" });
-      toast("Bed deleted");
-      loadAll();
-    } catch (err) { toast(err.message, true); }
+  window.delBed = (bid) => {
+    confirmAction("Delete this unoccupied bed?", async () => {
+      try {
+        await api(`/api/admin/beds/${bid}`, { method: "DELETE" });
+        toast("Bed deleted");
+        loadAll();
+      } catch (err) { toast(err.message, true); }
+    });
   };
-  window.cancelApptAdmin = async (id) => {
-    if (!confirm("Cancel this appointment?")) return;
-    await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
-    toast("Appointment cancelled");
-    loadAll();
+  window.cancelApptAdmin = (id) => {
+    confirmAction("Cancel this appointment?", async () => {
+      await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
+      toast("Appointment cancelled");
+      loadAll();
+    });
   };
   window.routeAppt = async (id) => {
     await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rt-${id}`).value }) });
@@ -356,11 +358,12 @@
     toast("Doctor availability updated");
     loadDoctors();
   };
-  window.delPatient = async (id) => {
-    if (!confirm("Delete this patient and their appointments?")) return;
-    await api(`/api/patients/${id}`, { method: "DELETE" });
-    toast("Patient deleted");
-    loadAll();
+  window.delPatient = (id) => {
+    confirmAction("Delete this patient and their appointments?", async () => {
+      await api(`/api/patients/${id}`, { method: "DELETE" });
+      toast("Patient deleted");
+      loadAll();
+    });
   };
   window.editPatient = (id) => {
     const p = patientsCache.find((x) => x.id === id);

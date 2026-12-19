@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg: #f4f7fb;
   --card: #ffffff;
   --surface-2: #f8fafc;
@@ -21,6 +22,7 @@
 }
 
 body.dark {
+  color-scheme: dark;
   --bg: #070d19;
   --card: #111b2e;
   --surface-2: #17233a;
@@ -50,13 +52,16 @@ body {
   transition: background 0.25s var(--ease), color 0.25s var(--ease);
 }
 
-h1, h2, h3, .brand, .stat-num {
+h1, h2, .brand, .stat-num {
   font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
-
-h2 { font-size: 1.35rem; font-weight: 700; margin: 0 0 6px; }
-h3 { font-size: 1.05rem; font-weight: 700; margin: 0 0 12px; }
+h3 {
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  margin: 0 0 12px;
+}
 
 a { color: var(--primary); text-decoration: none; font-weight: 500; }
 a:hover { text-decoration: underline; }
@@ -252,25 +257,23 @@ a:hover { text-decoration: underline; }
 
 /* Inputs & Buttons */
 input, select, textarea {
-  padding: 9px 12px;
+  padding: 8px 11px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--surface-2);
   color: var(--text);
   font-size: 0.92rem;
   outline: none;
-  transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s var(--ease);
+  flex: 1 1 150px;
+  min-width: 0;
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease), background 0.16s var(--ease);
 }
-input:focus, select:focus, textarea:focus {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
-  background: var(--card);
-}
+td select { flex: 0 1 auto; min-width: 150px; }
 
 .btn {
   padding: 8px 14px;
   min-height: 38px;
-  border-radius: 10px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--text);
@@ -304,11 +307,10 @@ button:focus-visible, a:focus-visible, .nav-btn:focus-visible {
 .badge {
   background: #dbeafe;
   color: #1e40af;
-  font-size: 0.74rem;
-  padding: 3px 10px;
-  border-radius: 999px;
+  font-size: 0.75rem;
+  padding: 3px 8px;
+  border-radius: 6px;
   font-weight: 600;
-  letter-spacing: 0.01em;
 }
 .badge.ok { background: #dcfce7; color: #166534; }
 .badge.warn { background: #fef3c7; color: #92400e; }
@@ -319,19 +321,18 @@ button:focus-visible, a:focus-visible, .nav-btn:focus-visible {
 table { width: 100%; border-collapse: separate; border-spacing: 0; }
 th {
   text-align: left;
-  padding: 11px 12px;
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  padding: 10px 12px;
+  font-size: 0.82rem;
   color: var(--muted);
-  border-bottom: 2px solid var(--border);
-  font-weight: 700;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
 }
 td {
   text-align: left;
-  padding: 12px;
+  padding: 11px 12px;
   border-bottom: 1px solid var(--border);
   font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
   vertical-align: middle;
 }
 tbody tr { transition: background 0.15s var(--ease); }
