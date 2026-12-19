@@ -429,29 +429,41 @@ tbody tr:hover { background: var(--surface-2); }
 
 .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
 .facility-card {
+  position: relative;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 18px;
   background: var(--card);
   will-change: transform;
-  transform: translateZ(0);
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s var(--ease);
+  transform: perspective(1200px) translateZ(0);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s var(--ease), box-shadow 0.25s var(--ease);
 }
 .facility-card:hover {
-  transform: translateY(-2px) translateZ(0);
+  transform: perspective(1200px) translateY(-4px) rotateX(1.5deg);
   border-color: var(--primary);
+  box-shadow: 0 14px 32px -8px rgba(15, 124, 110, 0.28), 0 0 0 1px rgba(20, 184, 166, 0.25);
 }
 .grid-4 .card {
+  position: relative;
+  overflow: hidden;
   will-change: transform;
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s var(--ease);
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s var(--ease), box-shadow 0.25s var(--ease);
+}
+.grid-4 .card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at top right, rgba(20, 184, 166, 0.12), transparent 60%);
+  pointer-events: none;
 }
 .grid-4 .card:hover {
-  transform: translateY(-2px);
+  transform: perspective(1200px) translateY(-3px);
   border-color: var(--primary);
+  box-shadow: 0 12px 26px -8px rgba(15, 124, 110, 0.24);
 }
 .topbar {
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
 .meter-track {
