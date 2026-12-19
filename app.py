@@ -459,8 +459,15 @@ def change_own_password():
     return jsonify({"ok": True})
 
 
+def get_resend_key():
+    for k, v in os.environ.items():
+        if k.strip() == "RESEND_API_KEY" and v.strip():
+            return v.strip()
+    return None
+
+
 def send_reset_email(to_email, reset_url):
-    resend_key = os.environ.get("RESEND_API_KEY")
+    resend_key = get_resend_key()
     if resend_key:
         payload = json.dumps({
             "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
@@ -499,7 +506,7 @@ def send_reset_email(to_email, reset_url):
 def forgot_password():
     if is_rate_limited("forgot", limit=5, window=60):
         return jsonify({"error": "Too many reset requests. Please wait a minute."}), 429
-    has_resend = bool(os.environ.get("RESEND_API_KEY"))
+    has_resend = bool(get_resend_key())
     has_smtp = bool(os.environ.get("SMTP_HOST") and os.environ.get("SMTP_USER") and os.environ.get("SMTP_PASS"))
     if not (has_resend or has_smtp):
         return jsonify({"error": "Email delivery is not configured on this server. Please contact Admin to reset your password."}), 503
