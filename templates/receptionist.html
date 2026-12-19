@@ -100,7 +100,7 @@
         <td>${statusBadge(a.status)}</td>
         <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
         <td class="form-row">
-          <select id="rd-${a.id}">${docOpts}</select>
+          <select id="rd-${a.id}" aria-label="Route doctor for appointment ${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">Route</button>
           ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
         </td>

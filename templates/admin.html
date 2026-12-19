@@ -36,6 +36,7 @@
   <div class="grid-2">
     <div class="card"><h3>Patients Per Day</h3><canvas id="chart-patients"></canvas></div>
     <div class="card"><h3>Common Diseases</h3><canvas id="chart-diseases"></canvas></div>
+    <div class="card"><h3>Billing Status (Paid vs. Unpaid)</h3><canvas id="chart-billing"></canvas></div>
   </div>
 </section>
 
@@ -138,7 +139,7 @@
   <div class="card">
     <h3>Receptionists</h3>
     <table>
-      <thead><tr><th>ID</th><th>Full Name</th><th>Username</th><th>Phone</th><th>Status</th></tr></thead>
+      <thead><tr><th>ID</th><th>Full Name</th><th>Username</th><th>Phone</th><th>Status</th><th>Action</th></tr></thead>
       <tbody id="rec-list-body"></tbody>
     </table>
   </div>
@@ -158,7 +159,7 @@
 
 {% block scripts %}
 <script>
-  let chartPatients, chartDiseases;
+  let chartPatients, chartDiseases, chartBilling;
   let doctorsCache = [], patientsCache = [];
 
   async function loadOverview() {
@@ -181,6 +182,14 @@
       type: "doughnut",
       data: { labels: d.common_diseases.map((x) => x.disease), datasets: [{ data: d.common_diseases.map((x) => x.count) }] },
     });
+    if (chartBilling) chartBilling.destroy();
+    chartBilling = new Chart($("#chart-billing"), {
+      type: "doughnut",
+      data: {
+        labels: ["Paid", "Unpaid"],
+        datasets: [{ data: [d.billing_split?.paid || 0, d.billing_split?.unpaid || 0], backgroundColor: ["#16a34a", "#d97706"] }],
+      },
+    });
   }
 
   async function loadDoctors() {
@@ -190,7 +199,10 @@
       <tr>
         <td>${d.id}</td><td>${esc(d.name)}</td><td>${esc(d.specialization)}</td><td>${esc(d.phone || "")}</td>
         <td><span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span></td>
-        <td><button class="btn" onclick="toggleDoc(${d.id})">Toggle</button></td>
+        <td class="form-row">
+          <button class="btn" onclick="toggleDoc(${d.id})">Toggle</button>
+          ${d.user_id ? `<button class="btn" onclick="openResetPwd(${d.user_id}, '${esc(d.name)}')">Reset Password</button>` : ""}
+        </td>
       </tr>
     `).join("");
   }
@@ -206,7 +218,7 @@
         <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
         <td>${statusBadge(a.status)}</td>
         <td class="form-row">
-          <select id="rt-${a.id}">${docOpts}</select>
+          <select id="rt-${a.id}" aria-label="Assign doctor for appointment ${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">Assign</button>
           ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadAll)">Pay</button>` : ""}
         </td>
@@ -252,7 +264,7 @@
         <td><span class="badge ${b.status === "Available" ? "ok" : "warn"}">${esc(b.status)}</span></td>
         <td>${esc(b.patient_name || "—")}</td>
         <td class="form-row">
-          <select id="bed-p-${b.id}">${patOpts}</select>
+          <select id="bed-p-${b.id}" aria-label="Select patient for bed ${esc(b.bed_number)}">${patOpts}</select>
           <button class="btn primary" onclick="assignBed(${b.id})">Update</button>
           ${b.status === "Available" ? `<button class="btn danger" onclick="delBed(${b.id})">Delete</button>` : ""}
         </td>
@@ -270,9 +282,30 @@
   async function loadReceptionists() {
     const rows = await api("/api/admin/receptionists");
     $("#rec-list-body").innerHTML = rows.map((r) => `
-      <tr><td>${r.id}</td><td>${esc(r.full_name || r.username)}</td><td>${esc(r.username)}</td><td>${esc(r.phone || "")}</td><td>${statusBadge(r.status)}</td></tr>
+      <tr>
+        <td>${r.id}</td><td>${esc(r.full_name || r.username)}</td><td>${esc(r.username)}</td><td>${esc(r.phone || "")}</td><td>${statusBadge(r.status)}</td>
+        <td><button class="btn" onclick="openResetPwd(${r.id}, '${esc(r.username)}')">Reset Password</button></td>
+      </tr>
     `).join("");
   }
+
+  window.openResetPwd = (uid, label) => {
+    openModal(`Reset Password — ${label}`, `
+      <form id="rpwd-form" class="modal-form">
+        <input id="rpwd-val" type="password" placeholder="New Password (min 4 chars)" minlength="4" required />
+        <button type="submit" class="btn primary">Update Password</button>
+      </form>
+    `);
+    $("#rpwd-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api(`/api/admin/users/${uid}/reset-password`, { method: "POST", body: JSON.stringify({ password: $("#rpwd-val").value }) });
+        $("#modal-overlay").classList.add("hidden");
+        toast(`Password updated for ${label}`);
+        loadAudit();
+      } catch (err) { toast(err.message, true); }
+    };
+  };
 
   window.assignBed = async (bid) => {
     await api(`/api/admin/beds/${bid}`, { method: "PATCH", body: JSON.stringify({ patient_id: $(`#bed-p-${bid}`).value || null }) });

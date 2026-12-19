@@ -180,10 +180,18 @@ def init_db():
             name VARCHAR(120) NOT NULL
         );
     """)
-    cur.execute(
-        "INSERT INTO users (username, password_hash, role, status, full_name) VALUES (%s, %s, %s, 'Approved', %s) ON CONFLICT (username) DO NOTHING",
-        ("admin", generate_password_hash("admin123"), "Admin", "Hospital Administrator"),
-    )
+    cur.execute("SELECT id FROM users WHERE username = 'admin123@gmail.com'")
+    if not cur.fetchone():
+        cur.execute("SELECT id FROM users WHERE username = 'admin'")
+        old_admin = cur.fetchone()
+        if old_admin:
+            cur.execute("UPDATE users SET username = %s, password_hash = %s WHERE id = %s",
+                        ("admin123@gmail.com", generate_password_hash("admin123"), old_admin["id"]))
+        else:
+            cur.execute(
+                "INSERT INTO users (username, password_hash, role, status, full_name) VALUES (%s, %s, 'Admin', 'Approved', %s)",
+                ("admin123@gmail.com", generate_password_hash("admin123"), "Hospital Administrator"),
+            )
     cur.execute(
         "INSERT INTO users (username, password_hash, role, status, full_name) VALUES (%s, %s, %s, 'Approved', %s) ON CONFLICT (username) DO NOTHING",
         ("receptionist", generate_password_hash("recep123"), "Receptionist", "Front Desk Reception"),
@@ -466,6 +474,23 @@ def list_receptionists():
     return jsonify(rows)
 
 
+@app.route("/api/admin/users/<int:uid>/reset-password", methods=["POST"])
+@login_required(roles=["Admin"])
+def reset_user_password(uid):
+    d = request.get_json(force=True)
+    new_pwd = d.get("password", "")
+    if not new_pwd or len(new_pwd) < 4:
+        return jsonify({"error": "Password must be at least 4 characters"}), 400
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("UPDATE users SET password_hash = %s WHERE id = %s RETURNING id, username",
+                    (generate_password_hash(new_pwd), uid))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "User not found"}), 404
+        log_audit(cur, session["user"]["username"], f"Reset password for {row['username']}")
+    return jsonify({"ok": True, "username": row["username"]})
+
+
 @app.route("/api/admin/beds", methods=["GET", "POST"])
 @login_required(roles=["Admin", "Receptionist"])
 def list_beds():
@@ -653,7 +678,13 @@ def doctors():
     conn = get_db()
     cur = conn.cursor()
     q = f"%{request.args.get('q', '').strip()}%"
-    cur.execute("SELECT * FROM doctors WHERE name ILIKE %s OR specialization ILIKE %s ORDER BY id DESC", (q, q))
+    cur.execute("""
+        SELECT d.*, u.id AS user_id
+        FROM doctors d
+        LEFT JOIN users u ON u.doctor_id = d.id
+        WHERE d.name ILIKE %s OR d.specialization ILIKE %s
+        ORDER BY d.id DESC
+    """, (q, q))
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -951,6 +982,8 @@ def dashboard():
     emergency_count = cur.fetchone()["count"]
     cur.execute("SELECT COALESCE(SUM(fee), 0)::float AS total FROM appointments WHERE paid = TRUE")
     total_revenue = cur.fetchone()["total"]
+    cur.execute("SELECT COALESCE(SUM(CASE WHEN paid THEN 1 ELSE 0 END), 0) AS paid_count, COALESCE(SUM(CASE WHEN NOT paid THEN 1 ELSE 0 END), 0) AS unpaid_count FROM appointments")
+    billing_split = cur.fetchone()
     cur.execute("SELECT COUNT(*) AS count FROM beds WHERE status = 'Occupied'")
     occupied_beds = cur.fetchone()["count"]
     cur.execute("SELECT created_at::text AS day, COUNT(*) AS count FROM patients GROUP BY created_at ORDER BY created_at DESC LIMIT 7")
@@ -966,6 +999,7 @@ def dashboard():
         "pending_apps": pending_apps,
         "emergency_count": emergency_count,
         "total_revenue": total_revenue,
+        "billing_split": {"paid": billing_split["paid_count"], "unpaid": billing_split["unpaid_count"]},
         "occupied_beds": occupied_beds,
         "patients_per_day": list(reversed(patients_per_day)),
         "common_diseases": common_diseases,

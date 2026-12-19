@@ -65,6 +65,7 @@
         <td class="form-row">
           <button class="btn" onclick="viewHistory(${a.patient_id}, '${esc(a.patient_name)}')">History</button>
           <button class="btn primary" onclick="openClinical(${a.id}, '${esc(a.patient_name)}')">Rx / Complete</button>
+          ${(a.diagnosis || a.prescription) ? `<button class="btn" onclick="printRx(${a.id})">🖨️ Print Rx</button>` : ""}
           <button class="btn danger" onclick="setStatus(${a.id}, 'Cancelled')">Cancel</button>
         </td>
       </tr>
@@ -109,6 +110,23 @@
       toast("Clinical notes & lab results saved");
       loadDoctorPortal();
     };
+  };
+
+  window.printRx = (aid) => {
+    const a = allDocAppts.find((x) => x.id === aid);
+    if (!a) return;
+    openModal("🏥 MediCore Prescription Slip", `
+      <div class="invoice-box">
+        <p><strong>Patient:</strong> ${esc(a.patient_name)} (${a.age} yrs, ${esc(a.gender)})</p>
+        <p><strong>Date:</strong> ${a.appointment_date}</p>
+        <p><strong>Doctor:</strong> ${esc($("#doc-info").textContent)}</p>
+        <hr/>
+        <p><strong>Diagnosis:</strong> ${esc(a.diagnosis || "—")}</p>
+        <p><strong>Prescription (Rx):</strong> ${esc(a.prescription || "—")}</p>
+        ${a.lab_test ? `<p><strong>Lab Test:</strong> ${esc(a.lab_test)}${a.lab_result ? ` — <em>${esc(a.lab_result)}</em>` : ""}</p>` : ""}
+      </div>
+      <button class="btn primary no-print" style="margin-top:12px;" onclick="window.print()">🖨️ Print Now</button>
+    `);
   };
 
   window.setStatus = async (id, status) => {
