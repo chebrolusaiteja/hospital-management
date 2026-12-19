@@ -58,6 +58,35 @@
     </div>
   </div>
 
+  <div id="assistant-box" class="card hidden no-print" style="position:fixed;bottom:76px;right:20px;width:min(360px,calc(100vw - 32px));z-index:60;box-shadow:0 16px 36px rgba(0,0,0,0.22);">
+    <div class="row-between" style="margin-bottom:8px;">
+      <strong>MediCore Care Assistant</strong>
+      <div class="form-row">
+        <select id="ast-lang" aria-label="Select assistant language" style="padding:4px 8px;font-size:0.82rem;">
+          <option value="en">English</option>
+          <option value="hi">हिन्दी (Hindi)</option>
+          <option value="te">తెలుగు (Telugu)</option>
+          <option value="ta">தமிழ் (Tamil)</option>
+          <option value="es">Español</option>
+          <option value="fr">Français</option>
+          <option value="ar">العربية</option>
+        </select>
+        <button id="ast-close" class="btn" aria-label="Close assistant" style="padding:4px 10px;">✕</button>
+      </div>
+    </div>
+    <div id="ast-log" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;font-size:0.88rem;"></div>
+    <div class="form-row" style="margin-bottom:8px;">
+      <button type="button" class="btn ast-q" data-topic="book" style="font-size:0.78rem;padding:5px 9px;">Book Visit</button>
+      <button type="button" class="btn ast-q" data-topic="rx" style="font-size:0.78rem;padding:5px 9px;">Rx &amp; Labs</button>
+      <button type="button" class="btn ast-q" data-topic="emerg" style="font-size:0.78rem;padding:5px 9px;">Facilities</button>
+    </div>
+    <form id="ast-form" class="form-row">
+      <input id="ast-input" type="text" placeholder="Ask a question..." style="flex:1;min-width:0;" required />
+      <button type="submit" class="btn primary">Send</button>
+    </form>
+  </div>
+  <button id="ast-fab" class="btn primary no-print" aria-label="Open Multilingual Care Assistant" style="position:fixed;bottom:20px;right:20px;z-index:60;border-radius:999px;padding:11px 18px;box-shadow:0 8px 24px rgba(15,124,110,0.32);">Care Assistant</button>
+
   <script src="/static/common.js"></script>
   {% block scripts %}{% endblock %}
 </body>
