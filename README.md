@@ -17,5 +17,8 @@ Compiled with `gcc` and invoked via `subprocess`:
 ## Run with Docker
 ```bash
 docker build -t hospital-hms .
-docker run -p 5000:5000 -e DATABASE_URL="postgresql://user:pass@host:5432/dbname" hospital-hms
+docker run -p 5000:5000 \
+  -e DATABASE_URL="postgresql://user:pass@host:5432/dbname" \
+  -e SECRET_KEY="replace-with-a-unique-random-secret" \
+  hospital-hms
 ```
