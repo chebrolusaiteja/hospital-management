@@ -55,6 +55,7 @@
 
   <div id="bed-banner" class="card hidden" style="background:var(--primary-soft); border-color:var(--primary);"></div>
   <div id="opd-banner" class="card hidden" style="background:var(--surface-2); border-color:var(--primary);"></div>
+  <div id="health-banner" class="card hidden" style="background:var(--surface-2);"></div>
 
   <div class="card stagger-item" style="--stagger-i:4;">
     <div class="row-between">
@@ -81,7 +82,17 @@
   <div class="card stagger-item" style="--stagger-i:5;">
     <div class="row-between">
       <h3>My Appointments &amp; Clinical Notes</h3>
-      <span id="appt-count-pill" class="badge">0 visits</span>
+      <div class="form-row">
+        <select id="pa-status-filter" aria-label="Filter appointments by status">
+          <option value="all">All Statuses</option>
+          <option value="Pending Routing">Pending Routing</option>
+          <option value="Assigned">Assigned</option>
+          <option value="Completed">Completed</option>
+          <option value="Cancelled">Cancelled</option>
+        </select>
+        <button type="button" class="btn" onclick="downloadHealthSummary()">Download Health Summary</button>
+        <span id="appt-count-pill" class="badge">0 visits</span>
+      </div>
     </div>
     <div class="table-wrap">
       <table>
@@ -267,6 +278,60 @@
     `);
   };
 
+  window.downloadHealthSummary = () => {
+    if (!cachedPatientData?.patient) return;
+    const p = cachedPatientData.patient;
+    const lines = [
+      `MEDICORE HMS — PATIENT HEALTH SUMMARY`,
+      `Patient: ${p.name} (#${p.id}) | Age: ${p.age} | Gender: ${p.gender}`,
+      `Blood Group: ${p.blood_group || "Not set"} | Allergies: ${p.allergies || "None"}`,
+      `Primary Concern: ${p.disease}`,
+      ``,
+      `APPOINTMENTS & CLINICAL HISTORY:`,
+      ...(cachedPatientData.appointments || []).map((a) =>
+        `- #${a.id} (${a.appointment_date}) | ${a.doctor_name} | Status: ${a.status} | Vitals: ${a.vitals || "—"} | Dx: ${a.diagnosis || "—"} | Rx: ${a.prescription || "—"} | Lab: ${a.lab_test || "—"} (${a.lab_result || "—"})`
+      ),
+    ].join("\n");
+    const blob = new Blob([lines], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `medicore-health-summary-${p.id}.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Health summary downloaded");
+  };
+
+  function renderAppointmentsTable() {
+    if (!cachedPatientData) return;
+    const statusFilter = $("#pa-status-filter")?.value || "all";
+    const list = (cachedPatientData.appointments || []).filter((a) => statusFilter === "all" || a.status === statusFilter);
+    $("#pa-body").innerHTML = list.map((a) => `
+      <tr>
+        <td class="tabular">#${a.id}</td>
+        <td class="tabular">${esc(a.appointment_date)}</td>
+        <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span></td>
+        <td>
+          ${esc(a.notes || "")}
+          ${a.vitals ? `<br/><strong>Vitals:</strong> ${esc(a.vitals)}` : ""}
+          ${a.diagnosis ? `<br/><strong>Dx:</strong> ${esc(a.diagnosis)}` : ""}
+          ${a.prescription ? `<br/><strong>Rx:</strong> ${esc(a.prescription)}` : ""}
+          ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}${a.lab_result ? ` → <em>${esc(a.lab_result)}</em>` : ""}` : ""}
+        </td>
+        <td>
+          <strong class="tabular">$${Number(a.fee || 50).toFixed(2)}</strong>
+          <br/><span class="muted tabular">Cons: $${Number(a.consultation_fee ?? 50).toFixed(2)} + Lab: $${Number(a.lab_fee ?? 0).toFixed(2)}</span>
+          <br/>${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}
+        </td>
+        <td>${statusBadge(a.status)}</td>
+        <td class="form-row">
+          <button class="btn" onclick="openInvoiceModal(${a.id})">Invoice</button>
+          ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn" onclick="rescheduleAppt(${a.id}, '${esc(a.appointment_date)}')">Reschedule</button><button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : ""}
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="7" class="muted">No matching appointments found.</td></tr>`;
+  }
+
   function renderDoctorsDirectory(doctors, filterText = "") {
     const q = filterText.trim().toLowerCase();
     const list = doctors.filter((d) => !q || d.name.toLowerCase().includes(q) || d.specialization.toLowerCase().includes(q));
@@ -342,31 +407,15 @@
       `;
     }
 
+    if (p && (p.blood_group || p.allergies)) {
+      $("#health-banner").classList.remove("hidden");
+      $("#health-banner").innerHTML = `<strong>Medical Profile:</strong> Blood Group <strong>${esc(p.blood_group || "Not set")}</strong> · Allergies: <strong>${esc(p.allergies || "None")}</strong>`;
+    } else {
+      $("#health-banner").classList.add("hidden");
+    }
+
     // 1. Appointments Table
-    $("#pa-body").innerHTML = data.appointments.map((a) => `
-      <tr>
-        <td class="tabular">#${a.id}</td>
-        <td class="tabular">${esc(a.appointment_date)}</td>
-        <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span></td>
-        <td>
-          ${esc(a.notes || "")}
-          ${a.vitals ? `<br/><strong>Vitals:</strong> ${esc(a.vitals)}` : ""}
-          ${a.diagnosis ? `<br/><strong>Dx:</strong> ${esc(a.diagnosis)}` : ""}
-          ${a.prescription ? `<br/><strong>Rx:</strong> ${esc(a.prescription)}` : ""}
-          ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}${a.lab_result ? ` → <em>${esc(a.lab_result)}</em>` : ""}` : ""}
-        </td>
-        <td>
-          <strong class="tabular">$${Number(a.fee || 50).toFixed(2)}</strong>
-          <br/><span class="muted tabular">Cons: $${Number(a.consultation_fee ?? 50).toFixed(2)} + Lab: $${Number(a.lab_fee ?? 0).toFixed(2)}</span>
-          <br/>${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}
-        </td>
-        <td>${statusBadge(a.status)}</td>
-        <td class="form-row">
-          <button class="btn" onclick="openInvoiceModal(${a.id})">Invoice</button>
-          ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn" onclick="rescheduleAppt(${a.id}, '${esc(a.appointment_date)}')">Reschedule</button><button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : ""}
-        </td>
-      </tr>
-    `).join("") || `<tr><td colspan="7" class="muted">No appointments requested yet.</td></tr>`;
+    renderAppointmentsTable();
 
     // 2. Prescriptions Tab
     const rxAppts = data.appointments.filter((a) => (a.prescription || "").trim() || (a.diagnosis || "").trim());
@@ -429,6 +478,8 @@
     }).join("") || `<p class="muted">No ward data available.</p>`;
     renderDoctorsDirectory(f.doctors || [], $("#fac-doc-search")?.value || "");
   }
+
+  $("#pa-status-filter")?.addEventListener("change", renderAppointmentsTable);
 
   $("#fac-doc-search")?.addEventListener("input", (e) => {
     if (cachedPatientData?.facilities?.doctors) {

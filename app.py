@@ -1213,6 +1213,13 @@ def patient_me():
         )
         row = cur.fetchone()
         conn.commit()
+        user_email = session["user"].get("email")
+        if user_email:
+            send_email_async(
+                user_email,
+                f"MediCore HMS — Appointment Request #{row['id']} Received",
+                f"Hello {session['user'].get('full_name', 'Patient')},\n\nYour appointment request #{row['id']} for {row['appointment_date']} has been received and is awaiting Admin routing.\n\nNotes: {full_notes}\n\n— MediCore HMS",
+            )
         cur.close()
         conn.close()
         return jsonify(row), 201
