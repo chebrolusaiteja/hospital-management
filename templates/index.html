@@ -141,7 +141,7 @@
               <button id="heap-push" class="btn primary">Push</button>
               <button id="heap-pop" class="btn danger">Treat Next (Pop)</button>
             </div>
-            <pre id="heap-out" class="console"></pre>
+            <div id="heap-out" class="dsa-visual"><p class="muted">No emergency actions run yet.</p></div>
           </div>
           <div class="card">
             <h3>🎫 OPD Token Queue (C Linked List)</h3>
@@ -150,7 +150,7 @@
               <button id="opd-enq" class="btn primary">Issue Token</button>
               <button id="opd-deq" class="btn danger">Call Next</button>
             </div>
-            <pre id="opd-out" class="console"></pre>
+            <div id="opd-out" class="dsa-visual"><p class="muted">No OPD tokens issued yet.</p></div>
           </div>
         </div>
       </section>
@@ -205,12 +205,8 @@
           </div>
         </div>
         <div class="card">
-          <h3>Step-by-Step Result</h3>
-          <div id="dsa-visual" class="dsa-visual"><p class="muted">Run any action above to see the step-by-step execution.</p></div>
-          <details style="margin-top:12px;">
-            <summary class="muted" style="cursor:pointer;">View Raw C Engine JSON</summary>
-            <pre id="dsa-out" class="console"></pre>
-          </details>
+          <h3>Report</h3>
+          <div id="dsa-visual" class="dsa-visual"><p class="muted">Run any action above to see the report in plain English.</p></div>
         </div>
       </section>
     </main>

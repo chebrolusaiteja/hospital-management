@@ -204,26 +204,55 @@ $("#a-search").oninput = loadAppts;
 $("#a-today").onchange = loadAppts;
 
 /* C Queues & DSA Lab */
-function renderVisualDSA(op, res) {
-  const box = $("#dsa-visual");
-  if (!box) return;
+function formatStepEnglish(op, step) {
+  if (typeof step === "string") return step;
+  if (op === "sort" && step.swap) {
+    return `Swapped positions ${step.swap[0] + 1} and ${step.swap[1] + 1}. Current order: ${step.array.join(", ")}.`;
+  }
+  if (op === "bsearch" && step.mid !== undefined) {
+    return `Checked middle position ${step.mid + 1} (ID ${step.mid_val}) while searching between positions ${step.low + 1} and ${step.high + 1}.`;
+  }
+  return String(step);
+}
+
+function renderReport(op, res, targetEl) {
+  if (!targetEl) return;
   const stepsHtml = (res.steps || [])
-    .map((s, i) => `<div class="step-item"><strong>Step ${i + 1}:</strong> ${typeof s === "string" ? s : JSON.stringify(s)}</div>`)
+    .map((s, i) => `<div class="step-item"><strong>Step ${i + 1}:</strong> ${formatStepEnglish(op, s)}</div>`)
     .join("");
   let summary = "";
-  if (op === "sort") summary = `Sorted Order: [${res.result.join(", ")}]`;
-  else if (op === "bsearch") summary = res.result.found ? `Found ID ${res.result.target} at position ${res.result.index}` : `ID ${res.result.target} not found`;
-  else if (op === "bst") summary = `Record ${res.result.found ? "Found" : "Not Found"} • Sorted Index: [${res.result.inorder.join(", ")}]`;
-  else if (op === "graph") summary = `Fastest Route: ${res.result.path.join(" → ")} (Distance: ${res.result.distance})`;
-  else if (op === "stack") summary = `Remaining Actions: [${res.result.join(", ")}]`;
-  box.innerHTML = `<div class="result-box">${summary}</div>${stepsHtml}`;
+  if (op === "heap") {
+    const list = res.result.length
+      ? res.result.map((x, idx) => `${idx + 1}. ${x.name} (Severity ${x.priority})`).join(" | ")
+      : "No patients waiting in emergency.";
+    summary = `Emergency Queue (${res.result.length} waiting): ${list}`;
+  } else if (op === "queue") {
+    const list = res.result.length
+      ? res.result.map((x) => `Token #${x.token} (${x.name})`).join(" → ")
+      : "No patients waiting in OPD.";
+    summary = `OPD Waiting Line (${res.result.length} waiting): ${list}`;
+  } else if (op === "sort") {
+    summary = `Final Ordered List: ${res.result.join(", ")}`;
+  } else if (op === "bsearch") {
+    summary = res.result.found
+      ? `Patient ID ${res.result.target} was found at position ${res.result.index + 1}.`
+      : `Patient ID ${res.result.target} was not found in the records.`;
+  } else if (op === "bst") {
+    summary = `The patient record was ${res.result.found ? "found" : "not found"}. All indexed IDs in order: ${res.result.inorder.join(", ")}.`;
+  } else if (op === "graph") {
+    summary = `Fastest route: ${res.result.path.join(" → ")} (total walking distance: ${res.result.distance} units).`;
+  } else if (op === "stack") {
+    summary = res.result.length
+      ? `Remaining recent actions: ${res.result.join(", ")}.`
+      : "All recent actions have been undone.";
+  }
+  targetEl.innerHTML = `<div class="result-box">${summary}</div>${stepsHtml}`;
 }
 
 async function callDSA(op, args, outEl) {
   try {
     const res = await api(`/api/dsa/${op}`, { method: "POST", body: JSON.stringify({ args }) });
-    outEl.textContent = JSON.stringify(res, null, 2);
-    if (outEl.id === "dsa-out") renderVisualDSA(op, res);
+    renderReport(op, res, outEl || $("#dsa-visual"));
     return res;
   } catch (err) {
     toast(err.message, true);
@@ -248,11 +277,11 @@ $("#opd-deq").onclick = async () => {
   if (res) opdData = res.result.map((x) => `${x.token}:${x.name}`);
 };
 
-$("#btn-sort").onclick = () => callDSA("sort", [$("#dsa-sort-in").value], $("#dsa-out"));
-$("#btn-bsearch").onclick = () => callDSA("bsearch", [$("#dsa-bs-arr").value, $("#dsa-bs-target").value], $("#dsa-out"));
-$("#btn-bst").onclick = () => callDSA("bst", [$("#dsa-bst-arr").value, $("#dsa-bst-target").value], $("#dsa-out"));
-$("#btn-graph").onclick = () => callDSA("graph", [$("#dsa-g-src").value, $("#dsa-g-dst").value], $("#dsa-out"));
-$("#btn-stack").onclick = () => callDSA("stack", [$("#dsa-stack-in").value, $("#dsa-stack-undo").value], $("#dsa-out"));
+$("#btn-sort").onclick = () => callDSA("sort", [$("#dsa-sort-in").value], $("#dsa-visual"));
+$("#btn-bsearch").onclick = () => callDSA("bsearch", [$("#dsa-bs-arr").value, $("#dsa-bs-target").value], $("#dsa-visual"));
+$("#btn-bst").onclick = () => callDSA("bst", [$("#dsa-bst-arr").value, $("#dsa-bst-target").value], $("#dsa-visual"));
+$("#btn-graph").onclick = () => callDSA("graph", [$("#dsa-g-src").value, $("#dsa-g-dst").value], $("#dsa-visual"));
+$("#btn-stack").onclick = () => callDSA("stack", [$("#dsa-stack-in").value, $("#dsa-stack-undo").value], $("#dsa-visual"));
 
 function loadAll() {
   loadDashboard();
