@@ -64,11 +64,19 @@
       $("#pp-age").value = p.age;
       $("#pp-phone").value = p.phone || "";
       $("#pp-disease").value = p.disease;
+      const latest = data.appointments[0];
+      const cFee = latest ? Number(latest.consultation_fee ?? 50).toFixed(2) : "50.00";
+      const lFee = latest ? Number(latest.lab_fee ?? 0).toFixed(2) : "0.00";
+      const tFee = latest ? Number(latest.fee ?? 50).toFixed(2) : "50.00";
       $("#pa-card").innerHTML = `
         <p><strong>Patient ID:</strong> #${p.id}</p>
         <p><strong>Name:</strong> ${esc(p.name)} (${p.age} yrs, ${esc(p.gender)})</p>
         <p><strong>Phone:</strong> ${esc(p.phone || "N/A")}</p>
         <p><strong>Primary Concern:</strong> ${esc(p.disease)}</p>
+        <hr/>
+        <p><strong>Consultation Fee:</strong> $${cFee}</p>
+        <p><strong>Lab / Procedure Fee:</strong> $${lFee}</p>
+        <p><strong>Total Fee:</strong> $${tFee} ${latest && latest.paid ? "(Paid)" : "(Unpaid)"}</p>
       `;
     }
     $("#pa-body").innerHTML = data.appointments.map((a) => `
@@ -80,12 +88,16 @@
           ${esc(a.notes || "")}
           ${a.diagnosis ? `<br/><strong>Dx:</strong> ${esc(a.diagnosis)}` : ""}
           ${a.prescription ? `<br/><strong>Rx:</strong> ${esc(a.prescription)}` : ""}
-          ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}` : ""}
+          ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}${a.lab_result ? ` → <em>${esc(a.lab_result)}</em>` : ""}` : ""}
         </td>
-        <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
-        <td>${statusBadge(a.status)}</td>
         <td>
-          ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : "—"}
+          $${Number(a.fee || 50).toFixed(2)}
+          <br/><span class="muted">Cons: $${Number(a.consultation_fee ?? 50).toFixed(2)} + Lab: $${Number(a.lab_fee ?? 0).toFixed(2)}</span>
+          <br/>${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}
+        </td>
+        <td>${statusBadge(a.status)}</td>
+        <td class="form-row">
+          ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn" onclick="rescheduleAppt(${a.id}, '${a.appointment_date}')">Reschedule</button><button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : "—"}
         </td>
       </tr>
     `).join("") || `<tr><td colspan="7" class="muted">No appointments requested yet.</td></tr>`;
@@ -95,6 +107,21 @@
     await api(`/api/patient/appointments/${id}/cancel`, { method: "PATCH" });
     toast("Appointment cancelled");
     loadPatientPortal();
+  };
+  window.rescheduleAppt = (id, curDate) => {
+    openModal(`Reschedule Appointment #${id}`, `
+      <form id="rs-form" class="modal-form">
+        <input id="rs-date" type="date" value="${curDate}" required />
+        <button type="submit" class="btn primary">Save New Date</button>
+      </form>
+    `);
+    $("#rs-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/patient/appointments/${id}/reschedule`, { method: "PATCH", body: JSON.stringify({ appointment_date: $("#rs-date").value }) });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Appointment rescheduled");
+      loadPatientPortal();
+    };
   };
 
   $("#req-appt-form").onsubmit = async (e) => {

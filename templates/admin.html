@@ -67,6 +67,14 @@
 <!-- Beds & Wards -->
 <section id="panel-beds" class="panel">
   <div class="card">
+    <h3>➕ Add Bed</h3>
+    <form id="add-bed-form" class="form-row">
+      <select id="nb-ward"><option>ICU</option><option>General</option><option>Emergency</option></select>
+      <input type="text" id="nb-num" placeholder="Bed Number (e.g. ICU-3)" required />
+      <button type="submit" class="btn primary">Add Bed</button>
+    </form>
+  </div>
+  <div class="card">
     <h3>🛏️ Ward &amp; Bed Occupancy</h3>
     <table>
       <thead><tr><th>Bed</th><th>Ward</th><th>Status</th><th>Assigned Patient</th><th>Action</th></tr></thead>
@@ -200,7 +208,7 @@
         <td class="form-row">
           <select id="rt-${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">Assign</button>
-          ${!a.paid ? `<button class="btn success" onclick="markPaid(${a.id})">Paid</button>` : ""}
+          ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadAll)">Pay</button>` : ""}
         </td>
       </tr>
     `).join("") || `<tr><td colspan="9" class="muted">No appointments yet.</td></tr>`;
@@ -228,6 +236,7 @@
         <td>${p.id}</td><td>${esc(p.name)}</td><td>${p.age}</td><td>${esc(p.gender)}</td><td>${esc(p.disease)}</td><td>${esc(p.phone || "")}</td>
         <td class="form-row">
           <button class="btn" onclick="editPatient(${p.id})">Edit</button>
+          <button class="btn" onclick="viewHistory(${p.id}, '${esc(p.name)}')">History</button>
           <button class="btn danger" onclick="delPatient(${p.id})">Delete</button>
         </td>
       </tr>
@@ -274,10 +283,21 @@
     toast("Appointment routed to doctor");
     loadAll();
   };
-  window.markPaid = async (id) => {
-    await api(`/api/appointments/${id}/pay`, { method: "PATCH", body: JSON.stringify({ fee: 50 }) });
-    toast("Payment recorded");
-    loadAll();
+  window.viewHistory = async (pid, name) => {
+    const rows = await api(`/api/patients/${pid}/history`);
+    const html = rows.length
+      ? rows.map((a) => `<div class="step-item"><strong>${a.appointment_date}</strong> — ${esc(a.doctor_name)} (${esc(a.specialization)}) • <em>${esc(a.status)}</em><br/><span class="muted">${esc(a.diagnosis ? "Dx: " + a.diagnosis : a.notes || "No notes")}${a.lab_result ? " | Lab: " + esc(a.lab_result) : ""}</span></div>`).join("")
+      : `<p class="muted">No past appointments.</p>`;
+    openModal(`History — ${name}`, `<div class="dsa-visual">${html}</div>`);
+  };
+  $("#add-bed-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/admin/beds", { method: "POST", body: JSON.stringify({ ward: $("#nb-ward").value, bed_number: $("#nb-num").value }) });
+      e.target.reset();
+      toast("Bed added");
+      loadAll();
+    } catch (err) { toast(err.message, true); }
   };
   window.decideApp = async (uid, decision) => {
     await api(`/api/admin/applications/${uid}/decision`, { method: "POST", body: JSON.stringify({ decision }) });

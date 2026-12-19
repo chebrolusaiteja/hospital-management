@@ -84,11 +84,13 @@
   }
 
   window.openClinical = (aid, pname) => {
-    openModal(`Diagnosis & Prescription — ${pname}`, `
+    const cur = allDocAppts.find((x) => x.id === aid) || {};
+    openModal(`Diagnosis, Rx & Lab Results — ${pname}`, `
       <form id="clin-form" class="modal-form">
-        <input id="cl-diag" placeholder="Diagnosis (e.g. Viral Fever)" required />
-        <textarea id="cl-rx" rows="3" placeholder="Prescription (medicines, dosage, duration)" required></textarea>
-        <input id="cl-lab" placeholder="Lab Test Request (optional, e.g. CBC Blood Test)" />
+        <input id="cl-diag" value="${esc(cur.diagnosis || "")}" placeholder="Diagnosis (e.g. Viral Fever)" required />
+        <textarea id="cl-rx" rows="3" placeholder="Prescription (medicines, dosage, duration)" required>${esc(cur.prescription || "")}</textarea>
+        <input id="cl-lab" value="${esc(cur.lab_test || "")}" placeholder="Lab Test Request (optional, e.g. CBC Blood Test)" />
+        <input id="cl-res" value="${esc(cur.lab_result || "")}" placeholder="Lab Result / Outcome (optional, e.g. Normal / Hb 13.5)" />
         <button type="submit" class="btn success">Save &amp; Mark Completed</button>
       </form>
     `);
@@ -96,10 +98,15 @@
       e.preventDefault();
       await api(`/api/doctor/appointments/${aid}/clinical`, {
         method: "PATCH",
-        body: JSON.stringify({ diagnosis: $("#cl-diag").value, prescription: $("#cl-rx").value, lab_test: $("#cl-lab").value }),
+        body: JSON.stringify({
+          diagnosis: $("#cl-diag").value,
+          prescription: $("#cl-rx").value,
+          lab_test: $("#cl-lab").value,
+          lab_result: $("#cl-res").value,
+        }),
       });
       $("#modal-overlay").classList.add("hidden");
-      toast("Prescription saved & visit completed");
+      toast("Clinical notes & lab results saved");
       loadDoctorPortal();
     };
   };

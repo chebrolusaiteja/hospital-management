@@ -5,6 +5,7 @@
 <button class="nav-btn active" data-panel="queues">Emergency &amp; OPD</button>
 <button class="nav-btn" data-panel="walkin">Quick Walk-In</button>
 <button class="nav-btn" data-panel="routing">Routing &amp; Billing</button>
+<button class="nav-btn" data-panel="patients">Patients</button>
 <button class="nav-btn" data-panel="docboard">Doctor Availability</button>
 {% endblock %}
 
@@ -58,6 +59,19 @@
   </div>
 </section>
 
+<section id="panel-patients" class="panel">
+  <div class="card">
+    <div class="row-between">
+      <h3>Search &amp; Edit Patients</h3>
+      <input type="search" id="rp-search" placeholder="Search name or disease..." />
+    </div>
+    <table>
+      <thead><tr><th>ID</th><th>Name</th><th>Age</th><th>Gender</th><th>Disease</th><th>Phone</th><th>Action</th></tr></thead>
+      <tbody id="rp-body"></tbody>
+    </table>
+  </div>
+</section>
+
 <section id="panel-docboard" class="panel">
   <div class="card">
     <h3>🩺 Live Doctor Availability Board</h3>
@@ -88,23 +102,53 @@
         <td class="form-row">
           <select id="rd-${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">Route</button>
-          ${!a.paid ? `<button class="btn success" onclick="markPaid(${a.id})">Mark Paid</button>` : ""}
+          ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
         </td>
       </tr>
     `).join("");
 
     renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
     renderQueueReport("queue", await api("/api/queues/opd"), $("#opd-out"));
+    loadRecPatients();
   }
+
+  let recPatientsCache = [];
+  async function loadRecPatients() {
+    const q = encodeURIComponent($("#rp-search").value);
+    recPatientsCache = await api(`/api/patients?q=${q}`);
+    $("#rp-body").innerHTML = recPatientsCache.map((p) => `
+      <tr>
+        <td>${p.id}</td><td>${esc(p.name)}</td><td>${p.age}</td><td>${esc(p.gender)}</td><td>${esc(p.disease)}</td><td>${esc(p.phone || "")}</td>
+        <td><button class="btn" onclick="editRecPatient(${p.id})">Edit</button></td>
+      </tr>
+    `).join("");
+  }
+  window.editRecPatient = (id) => {
+    const p = recPatientsCache.find((x) => x.id === id);
+    if (!p) return;
+    openModal(`Edit Patient #${p.id}`, `
+      <form id="erp-form" class="modal-form">
+        <input id="erp-name" value="${esc(p.name)}" required />
+        <input id="erp-age" type="number" value="${p.age}" required />
+        <select id="erp-gender"><option ${p.gender === "Male" ? "selected" : ""}>Male</option><option ${p.gender === "Female" ? "selected" : ""}>Female</option><option ${p.gender === "Other" ? "selected" : ""}>Other</option></select>
+        <input id="erp-disease" value="${esc(p.disease)}" required />
+        <input id="erp-phone" value="${esc(p.phone || "")}" />
+        <button class="btn primary" type="submit">Save</button>
+      </form>
+    `);
+    $("#erp-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/patients/${id}`, { method: "PUT", body: JSON.stringify({ name: $("#erp-name").value, age: $("#erp-age").value, gender: $("#erp-gender").value, disease: $("#erp-disease").value, phone: $("#erp-phone").value }) });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Patient updated");
+      loadRecPatients();
+    };
+  };
+  $("#rp-search").oninput = loadRecPatients;
 
   window.routeAppt = async (id) => {
     await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rd-${id}`).value }) });
     toast("Appointment routed to doctor");
-    loadReceptionist();
-  };
-  window.markPaid = async (id) => {
-    await api(`/api/appointments/${id}/pay`, { method: "PATCH", body: JSON.stringify({ fee: 50 }) });
-    toast("Payment recorded");
     loadReceptionist();
   };
 

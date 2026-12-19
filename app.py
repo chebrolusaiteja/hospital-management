@@ -82,6 +82,9 @@ def init_db():
             diagnosis TEXT,
             prescription TEXT,
             lab_test VARCHAR(120),
+            lab_result TEXT,
+            consultation_fee NUMERIC(10,2) DEFAULT 50.00,
+            lab_fee NUMERIC(10,2) DEFAULT 0.00,
             fee NUMERIC(10,2) DEFAULT 50.00,
             paid BOOLEAN DEFAULT FALSE
         );
@@ -89,6 +92,9 @@ def init_db():
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS diagnosis TEXT;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS prescription TEXT;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_test VARCHAR(120);
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_result TEXT;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS consultation_fee NUMERIC(10,2) DEFAULT 50.00;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_fee NUMERIC(10,2) DEFAULT 0.00;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS fee NUMERIC(10,2) DEFAULT 50.00;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS paid BOOLEAN DEFAULT FALSE;
 
@@ -398,11 +404,37 @@ def list_receptionists():
     return jsonify(rows)
 
 
-@app.route("/api/admin/beds", methods=["GET"])
+@app.route("/api/admin/beds", methods=["GET", "POST"])
 @login_required(roles=["Admin", "Receptionist"])
 def list_beds():
     conn = get_db()
     cur = conn.cursor()
+    if request.method == "POST":
+        if session["user"]["role"] != "Admin":
+            cur.close()
+            conn.close()
+            return jsonify({"error": "Admin only"}), 403
+        d = request.get_json(force=True)
+        ward = d.get("ward", "").strip()
+        bnum = d.get("bed_number", "").strip()
+        if not ward or not bnum:
+            cur.close()
+            conn.close()
+            return jsonify({"error": "Ward and bed number required"}), 400
+        try:
+            cur.execute("INSERT INTO beds (ward, bed_number) VALUES (%s, %s) RETURNING *", (ward, bnum))
+            row = cur.fetchone()
+            log_audit(cur, session["user"]["username"], f"Added bed {bnum} ({ward})")
+            conn.commit()
+        except psycopg2.IntegrityError:
+            conn.rollback()
+            cur.close()
+            conn.close()
+            return jsonify({"error": "Bed number already exists"}), 409
+        cur.close()
+        conn.close()
+        return jsonify(row), 201
+
     cur.execute("""
         SELECT b.*, p.name AS patient_name
         FROM beds b LEFT JOIN patients p ON b.patient_id = p.id
@@ -528,7 +560,7 @@ def patient_history(pid):
     conn = get_db()
     cur = conn.cursor()
     cur.execute("""
-        SELECT a.id, a.appointment_date, a.status, a.notes, a.diagnosis, a.prescription, a.lab_test,
+        SELECT a.id, a.appointment_date, a.status, a.notes, a.diagnosis, a.prescription, a.lab_test, a.lab_result,
                COALESCE(d.name, 'Unassigned') AS doctor_name, COALESCE(d.specialization, 'Pending Routing') AS specialization
         FROM appointments a
         LEFT JOIN doctors d ON a.doctor_id = d.id
@@ -628,12 +660,17 @@ def route_appointment(aid):
 @login_required(roles=["Admin", "Receptionist"])
 def pay_appointment(aid):
     d = request.get_json(force=True)
-    fee = float(d.get("fee", 50.0))
+    c_fee = float(d.get("consultation_fee", 50.0))
+    l_fee = float(d.get("lab_fee", 0.0))
+    total = round(c_fee + l_fee, 2)
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("UPDATE appointments SET paid = TRUE, fee = %s WHERE id = %s RETURNING *", (fee, aid))
+    cur.execute(
+        "UPDATE appointments SET paid = TRUE, consultation_fee = %s, lab_fee = %s, fee = %s WHERE id = %s RETURNING *",
+        (c_fee, l_fee, total, aid),
+    )
     row = cur.fetchone()
-    log_audit(cur, session["user"]["username"], f"Marked appointment #{aid} paid (${fee:.2f})")
+    log_audit(cur, session["user"]["username"], f"Marked appointment #{aid} paid (${total:.2f})")
     conn.commit()
     cur.close()
     conn.close()
@@ -691,10 +728,10 @@ def save_clinical_notes(aid):
     cur = conn.cursor()
     cur.execute("""
         UPDATE appointments
-        SET diagnosis = %s, prescription = %s, lab_test = %s, status = 'Completed'
+        SET diagnosis = %s, prescription = %s, lab_test = %s, lab_result = %s, status = 'Completed'
         WHERE id = %s AND doctor_id = %s
         RETURNING *
-    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), aid, session["user"].get("doctor_id")))
+    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), aid, session["user"].get("doctor_id")))
     row = cur.fetchone()
     conn.commit()
     cur.close()
@@ -771,6 +808,27 @@ def cancel_own_appointment(aid):
     cur.close()
     conn.close()
     return jsonify(row or {"error": "Cannot cancel this appointment"}), 200 if row else 400
+
+
+@app.route("/api/patient/appointments/<int:aid>/reschedule", methods=["PATCH"])
+@login_required(roles=["Patient"])
+def reschedule_own_appointment(aid):
+    pid = session["user"].get("patient_id")
+    d = request.get_json(force=True)
+    new_date = d.get("appointment_date")
+    if not new_date:
+        return jsonify({"error": "New appointment date required"}), 400
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE appointments SET appointment_date = %s WHERE id = %s AND patient_id = %s AND status IN ('Pending Routing', 'Assigned') RETURNING *",
+        (new_date, aid, pid),
+    )
+    row = cur.fetchone()
+    conn.commit()
+    cur.close()
+    conn.close()
+    return jsonify(row or {"error": "Cannot reschedule this appointment"}), 200 if row else 400
 
 
 # ---------- Receptionist Quick Walk-In ----------

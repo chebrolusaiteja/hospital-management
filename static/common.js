@@ -79,3 +79,25 @@ function renderQueueReport(op, res, targetEl) {
   }
   targetEl.innerHTML = `<div class="result-box">${summary}</div>${stepsHtml}`;
 }
+
+function openPayModal(aid, onDone) {
+  openModal(`Collect Payment — Appointment #${aid}`, `
+    <form id="pay-modal-form" class="modal-form">
+      <label class="muted">Consultation Fee ($)</label>
+      <input id="pm-cons" type="number" step="0.01" value="50.00" required />
+      <label class="muted">Lab / Procedure Fee ($)</label>
+      <input id="pm-lab" type="number" step="0.01" value="0.00" required />
+      <button type="submit" class="btn success">Confirm Payment</button>
+    </form>
+  `);
+  $("#pay-modal-form").onsubmit = async (e) => {
+    e.preventDefault();
+    await api(`/api/appointments/${aid}/pay`, {
+      method: "PATCH",
+      body: JSON.stringify({ consultation_fee: $("#pm-cons").value, lab_fee: $("#pm-lab").value }),
+    });
+    $("#modal-overlay").classList.add("hidden");
+    toast("Payment recorded");
+    if (onDone) onDone();
+  };
+}
