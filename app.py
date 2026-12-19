@@ -1,10 +1,13 @@
 import csv
+import hashlib
 import io
 import json
 import os
 import secrets
+import smtplib
 import subprocess
 import time
+from email.message import EmailMessage
 from collections import defaultdict
 from contextlib import contextmanager
 from functools import wraps
@@ -157,8 +160,17 @@ def init_db():
         ALTER TABLE users ADD COLUMN IF NOT EXISTS specialization VARCHAR(120);
         ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(32);
         ALTER TABLE users ADD COLUMN IF NOT EXISTS license_no VARCHAR(64);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(160);
         ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_id INT REFERENCES patients(id) ON DELETE SET NULL;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS doctor_id INT REFERENCES doctors(id) ON DELETE SET NULL;
+
+        CREATE TABLE IF NOT EXISTS password_resets (
+            id SERIAL PRIMARY KEY,
+            user_id INT REFERENCES users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL,
+            expires_at TIMESTAMP NOT NULL,
+            used BOOLEAN DEFAULT FALSE
+        );
 
         CREATE TABLE IF NOT EXISTS appointments (
             id SERIAL PRIMARY KEY,
@@ -304,6 +316,11 @@ def register_page():
     return redirect("/") if session.get("user") else render_template("register.html")
 
 
+@app.route("/reset-password")
+def reset_password_page():
+    return render_template("reset_password.html", token=request.args.get("token", ""))
+
+
 @app.route("/admin")
 def admin_page():
     return portal_page("Admin", "admin.html")
@@ -334,7 +351,7 @@ def login():
     password = d.get("password", "")
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("SELECT id, username, password_hash, role, status, full_name, patient_id, doctor_id FROM users WHERE username = %s", (username,))
+    cur.execute("SELECT id, username, password_hash, role, status, full_name, patient_id, doctor_id FROM users WHERE username = %s OR LOWER(email) = LOWER(%s)", (username, username))
     user = cur.fetchone()
     cur.close()
     conn.close()
@@ -364,7 +381,8 @@ def register():
         return jsonify({"error": "Too many registration attempts. Please wait a minute."}), 429
     d = request.get_json(force=True)
     role = d.get("role", "Patient")
-    username = d.get("username", "").strip()
+    email = d.get("email", "").strip().lower()
+    username = d.get("username", "").strip() or email
     password = d.get("password", "")
     full_name = d.get("full_name", "").strip()
     if role not in ("Patient", "Doctor", "Receptionist") or not username or not password or not full_name:
@@ -380,16 +398,16 @@ def register():
             )
             pid = cur.fetchone()["id"]
             cur.execute(
-                "INSERT INTO users (username, password_hash, role, status, full_name, phone, patient_id) VALUES (%s, %s, 'Patient', 'Approved', %s, %s, %s)",
-                (username, generate_password_hash(password), full_name, d.get("phone", ""), pid),
+                "INSERT INTO users (username, email, password_hash, role, status, full_name, phone, patient_id) VALUES (%s, %s, %s, 'Patient', 'Approved', %s, %s, %s)",
+                (username, email or username, generate_password_hash(password), full_name, d.get("phone", ""), pid),
             )
             log_audit(cur, username, f"Patient self-registered: {full_name}")
             conn.commit()
-            msg = "Patient account created! You can sign in now."
+            msg = "Patient account created! Sign in with your email and password."
         else:
             cur.execute(
-                "INSERT INTO users (username, password_hash, role, status, full_name, specialization, phone, license_no) VALUES (%s, %s, %s, 'Pending', %s, %s, %s, %s)",
-                (username, generate_password_hash(password), role, full_name, d.get("specialization", ""), d.get("phone", ""), d.get("license_no", "")),
+                "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, license_no) VALUES (%s, %s, %s, %s, 'Pending', %s, %s, %s, %s)",
+                (username, email or None, generate_password_hash(password), role, full_name, d.get("specialization", ""), d.get("phone", ""), d.get("license_no", "")),
             )
             log_audit(cur, username, f"Submitted {role} application: {full_name}")
             conn.commit()
@@ -432,6 +450,71 @@ def change_own_password():
         cur.execute("UPDATE users SET password_hash = %s WHERE id = %s", (generate_password_hash(new_pwd), uid))
         log_audit(cur, session["user"]["username"], "Changed own password")
     return jsonify({"ok": True})
+
+
+def send_reset_email(to_email, reset_url):
+    host = os.environ.get("SMTP_HOST")
+    user = os.environ.get("SMTP_USER")
+    pwd = os.environ.get("SMTP_PASS")
+    if not (host and user and pwd):
+        return False
+    port = int(os.environ.get("SMTP_PORT", 587))
+    msg = EmailMessage()
+    msg["Subject"] = "MediCore HMS — Password Reset"
+    msg["From"] = os.environ.get("SMTP_FROM", user)
+    msg["To"] = to_email
+    msg.set_content(f"Reset your MediCore HMS password using this link (valid for 15 minutes):\n\n{reset_url}\n")
+    with smtplib.SMTP(host, port, timeout=10) as smtp:
+        smtp.starttls()
+        smtp.login(user, pwd)
+        smtp.send_message(msg)
+    return True
+
+
+@app.route("/api/forgot-password", methods=["POST"])
+def forgot_password():
+    if is_rate_limited("forgot", limit=5, window=60):
+        return jsonify({"error": "Too many reset requests. Please wait a minute."}), 429
+    d = request.get_json(force=True)
+    identifier = d.get("email", "").strip()
+    if not identifier:
+        return jsonify({"error": "Email or username is required"}), 400
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("SELECT id, username, email FROM users WHERE LOWER(email) = LOWER(%s) OR username = %s", (identifier, identifier))
+        u = cur.fetchone()
+        if u:
+            raw_token = secrets.token_urlsafe(32)
+            tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+            cur.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '15 minutes')", (u["id"], tok_hash))
+            target_email = u["email"] or (u["username"] if "@" in u["username"] else None)
+            if target_email:
+                reset_url = f"{request.host_url.rstrip('/')}/reset-password?token={raw_token}"
+                try:
+                    sent = send_reset_email(target_email, reset_url)
+                    if not sent:
+                        print(f"[SMTP not configured] Password reset link generated for {target_email}")
+                except Exception as exc:
+                    print(f"SMTP error: {exc}")
+    return jsonify({"message": "If an account with that email exists, a password reset link has been sent (requires SMTP_HOST/USER/PASS on server)."})
+
+
+@app.route("/api/reset-password", methods=["POST"])
+def complete_password_reset():
+    d = request.get_json(force=True)
+    raw_token = d.get("token", "").strip()
+    new_pwd = d.get("password", "")
+    if not raw_token or len(new_pwd) < 4:
+        return jsonify({"error": "Valid token and password (min 4 chars) required"}), 400
+    tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("SELECT id, user_id FROM password_resets WHERE token_hash = %s AND used = FALSE AND expires_at > NOW()", (tok_hash,))
+        pr = cur.fetchone()
+        if not pr:
+            return jsonify({"error": "Reset link is invalid or expired"}), 400
+        cur.execute("UPDATE users SET password_hash = %s WHERE id = %s", (generate_password_hash(new_pwd), pr["user_id"]))
+        cur.execute("UPDATE password_resets SET used = TRUE WHERE id = %s", (pr["id"],))
+        log_audit(cur, f"user:{pr['user_id']}", "Completed email password reset")
+    return jsonify({"message": "Password updated! You can sign in now."})
 
 
 # ---------- Admin: Approvals, Doctors, Beds, Audit, Export ----------
@@ -673,7 +756,12 @@ def patients():
     q = f"%{request.args.get('q', '').strip()}%"
     limit = min(int(request.args.get("limit", 200)), 500)
     offset = max(int(request.args.get("offset", 0)), 0)
-    cur.execute("SELECT * FROM patients WHERE name ILIKE %s OR disease ILIKE %s ORDER BY id DESC LIMIT %s OFFSET %s", (q, q, limit, offset))
+    cur.execute("""
+        SELECT p.*, u.id AS user_id, u.email
+        FROM patients p LEFT JOIN users u ON u.patient_id = p.id
+        WHERE p.name ILIKE %s OR p.disease ILIKE %s
+        ORDER BY p.id DESC LIMIT %s OFFSET %s
+    """, (q, q, limit, offset))
     rows = cur.fetchall()
     cur.close()
     conn.close()

@@ -12,6 +12,15 @@
 </head>
 <body>
   <div id="toast-container"></div>
+  <div id="modal-overlay" class="overlay hidden">
+    <div class="card modal-card">
+      <div class="row-between">
+        <h3 id="modal-title">Reset Password</h3>
+        <button id="modal-close" class="btn no-print">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
   <div class="auth-wrap">
     <div style="width:min(920px, 100%);">
       <div style="text-align:center; color:#fff; margin-bottom:24px;">
@@ -49,11 +58,11 @@
         <h2 id="login-title" style="margin:0 0 6px;">Sign In</h2>
         <p class="muted" id="login-sub">Select a portal above or enter your credentials.</p>
         <form id="login-form" class="auth-form">
-          <input type="text" id="login-user" placeholder="Username" required />
+          <input type="text" id="login-user" placeholder="Email or Username" required />
           <input type="password" id="login-pass" placeholder="Password" required />
           <button type="submit" class="btn primary">Sign In to Portal</button>
         </form>
-        <p class="muted" style="margin-top:14px;">New patient or applying as staff? <a href="/register">Create account / Apply →</a></p>
+        <p class="muted" style="margin-top:12px;"><a href="#" id="forgot-link">Forgot Password?</a> · <a href="/register">Create account / Apply →</a></p>
         <p class="muted" style="font-size:0.8rem;">Demo: <code>admin123@gmail.com/admin123</code> · <code>doctor/doctor123</code> · <code>receptionist/recep123</code></p>
       </div>
     </div>
@@ -73,6 +82,25 @@
       };
     });
     syncRoleUI();
+
+    $("#forgot-link").onclick = (e) => {
+      e.preventDefault();
+      openModal("Reset Password via Email", `
+        <form id="fp-form" class="modal-form">
+          <p class="muted">Enter your registered email address or username. We'll send a 15-minute reset link.</p>
+          <input id="fp-email" type="text" placeholder="Email or Username" required />
+          <button type="submit" class="btn primary">Send Reset Link</button>
+        </form>
+      `);
+      $("#fp-form").onsubmit = async (ev) => {
+        ev.preventDefault();
+        try {
+          const res = await api("/api/forgot-password", { method: "POST", body: JSON.stringify({ email: $("#fp-email").value }) });
+          $("#modal-overlay").classList.add("hidden");
+          toast(res.message);
+        } catch (err) { toast(err.message, true); }
+      };
+    };
 
     $("#login-form").onsubmit = async (e) => {
       e.preventDefault();

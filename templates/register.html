@@ -35,7 +35,8 @@
           <input type="text" id="r-spec" placeholder="Specialization (e.g. Cardiology)" />
           <input type="text" id="r-license" placeholder="Medical License Number" />
         </div>
-        <input type="text" id="r-user" placeholder="Choose Username" required />
+        <input type="email" id="r-email" placeholder="Email Address (used to sign in)" required />
+        <input type="text" id="r-user" class="hidden" placeholder="Choose Username" />
         <input type="password" id="r-pass" placeholder="Choose Password" required />
         <button type="submit" class="btn primary" id="reg-btn">Create Patient Account</button>
       </form>
@@ -52,6 +53,8 @@
         selectedRole = b.dataset.role;
         $("#patient-fields").classList.toggle("hidden", selectedRole !== "Patient");
         $("#doctor-fields").classList.toggle("hidden", selectedRole !== "Doctor");
+        $("#r-user").classList.toggle("hidden", selectedRole === "Patient");
+        $("#r-user").required = selectedRole !== "Patient";
         $("#reg-btn").textContent = selectedRole === "Patient" ? "Create Patient Account" : `Submit ${selectedRole} Application`;
       };
     });
@@ -70,7 +73,8 @@
             disease: $("#r-disease").value || "General Checkup",
             specialization: $("#r-spec").value,
             license_no: $("#r-license").value,
-            username: $("#r-user").value,
+            email: $("#r-email").value,
+            username: selectedRole === "Patient" ? $("#r-email").value : $("#r-user").value,
             password: $("#r-pass").value,
           }),
         });

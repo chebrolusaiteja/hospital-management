@@ -250,6 +250,7 @@
         <td class="form-row">
           <button class="btn" onclick="editPatient(${p.id})">Edit</button>
           <button class="btn" onclick="viewHistory(${p.id}, '${esc(p.name)}')">History</button>
+          ${p.user_id ? `<button class="btn" onclick="openResetPwd(${p.user_id}, '${esc(p.email || p.name)}')">Reset Password</button>` : ""}
           <button class="btn danger" onclick="delPatient(${p.id})">Delete</button>
         </td>
       </tr>
