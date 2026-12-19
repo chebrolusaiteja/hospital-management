@@ -1,4 +1,5 @@
 const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 let currentUser = null;
 let patientsCache = [];
 let chartPatients, chartDiseases;
@@ -111,8 +112,8 @@ async function loadPatients() {
   $("#patients-body").innerHTML = rows
     .map(
       (p) => `<tr>
-      <td>${p.id}</td><td>${p.name}</td><td>${p.age}</td><td>${p.gender}</td>
-      <td>${p.disease}</td><td>${p.phone || ""}</td>
+      <td>${p.id}</td><td>${esc(p.name)}</td><td>${p.age}</td><td>${esc(p.gender)}</td>
+      <td>${esc(p.disease)}</td><td>${esc(p.phone || "")}</td>
       <td class="form-row">
         <button class="btn" onclick="editPatient(${p.id})">Edit</button>
         <button class="btn" onclick="viewHistory(${p.id})">History</button>
@@ -121,7 +122,7 @@ async function loadPatients() {
       </td></tr>`
     )
     .join("");
-  $("#a-patient").innerHTML = rows.map((p) => `<option value="${p.id}">${p.name}</option>`).join("");
+  $("#a-patient").innerHTML = rows.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
 }
 
 window.editPatient = (id) => {
@@ -235,14 +236,14 @@ async function loadDoctors() {
   $("#doctors-body").innerHTML = rows
     .map(
       (d) => `<tr>
-      <td>${d.id}</td><td>${d.name}</td><td>${d.specialization}</td><td>${d.phone || ""}</td>
+      <td>${d.id}</td><td>${esc(d.name)}</td><td>${esc(d.specialization)}</td><td>${esc(d.phone || "")}</td>
       <td><span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span></td>
       <td><button class="btn" onclick="toggleDoc(${d.id})">Toggle</button></td></tr>`
     )
     .join("");
   $("#a-doctor").innerHTML = rows
     .filter((d) => d.available)
-    .map((d) => `<option value="${d.id}">${d.name} (${d.specialization})</option>`)
+    .map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.specialization)})</option>`)
     .join("");
 }
 
@@ -325,12 +326,12 @@ function renderReport(op, res, targetEl) {
   let summary = "";
   if (op === "heap") {
     const list = res.result.length
-      ? res.result.map((x, idx) => `${idx + 1}. ${x.name} (Severity ${x.priority})`).join(" | ")
+      ? res.result.map((x, idx) => `${idx + 1}. ${esc(x.name)} (Severity ${x.priority})`).join(" | ")
       : "No patients waiting in emergency.";
     summary = `Emergency Queue (${res.result.length} waiting): ${list}`;
   } else if (op === "queue") {
     const list = res.result.length
-      ? res.result.map((x) => `Token #${x.token} (${x.name})`).join(" → ")
+      ? res.result.map((x) => `Token #${x.token} (${esc(x.name)})`).join(" → ")
       : "No patients waiting in OPD.";
     summary = `OPD Waiting Line (${res.result.length} waiting): ${list}`;
   }

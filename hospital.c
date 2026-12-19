@@ -7,6 +7,23 @@
 #define MAX_NODES 20
 #define INF 999999
 
+/* ---------- Utility: Print JSON-escaped string ---------- */
+void print_json_str(const char *s) {
+    putchar('"');
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"') printf("\\\"");
+        else if (c == '\\') printf("\\\\");
+        else if (c == '\b') printf("\\b");
+        else if (c == '\f') printf("\\f");
+        else if (c == '\n') printf("\\n");
+        else if (c == '\r') printf("\\r");
+        else if (c == '\t') printf("\\t");
+        else if (c >= 0x20) putchar(c);
+    }
+    putchar('"');
+}
+
 /* ---------- Utility: Print JSON array of ints ---------- */
 void print_int_array(int arr[], int n) {
     printf("[");
@@ -50,29 +67,37 @@ void run_heap(int argc, char *argv[]) {
     int first_step = 1;
 
     if (strcmp(op, "push") == 0 && argc >= 6) {
-        int prio = atoi(argv[4]);
-        const char *name = argv[5];
-        heap[n].priority = prio;
-        strncpy(heap[n].name, name, 63);
-        heap[n].name[63] = '\0';
-        int idx = n++;
-        if (!first_step) printf(",");
-        printf("\"Inserted (%d: %s) at index %d\"", prio, name, idx);
-        first_step = 0;
-
-        while (idx > 0) {
-            int parent = (idx - 1) / 2;
-            if (heap[parent].priority > heap[idx].priority) {
-                HeapNode tmp = heap[parent];
-                heap[parent] = heap[idx];
-                heap[idx] = tmp;
-                if (!first_step) printf(",");
-                printf("\"Swapped index %d with parent %d\"", idx, parent);
-                first_step = 0;
-                idx = parent;
-            } else {
-                break;
+        if (n < MAX_ITEMS) {
+            int prio = atoi(argv[4]);
+            const char *name = argv[5];
+            heap[n].priority = prio;
+            strncpy(heap[n].name, name, 63);
+            heap[n].name[63] = '\0';
+            int idx = n++;
+            if (!first_step) printf(",");
+            printf("\"Inserted (%d: ", prio);
+            for (const char *p = heap[idx].name; *p; p++) {
+                if (*p != '"' && *p != '\\' && (unsigned char)*p >= 0x20) putchar(*p);
             }
+            printf(") at index %d\"", idx);
+            first_step = 0;
+
+            while (idx > 0) {
+                int parent = (idx - 1) / 2;
+                if (heap[parent].priority > heap[idx].priority) {
+                    HeapNode tmp = heap[parent];
+                    heap[parent] = heap[idx];
+                    heap[idx] = tmp;
+                    if (!first_step) printf(",");
+                    printf("\"Swapped index %d with parent %d\"", idx, parent);
+                    first_step = 0;
+                    idx = parent;
+                } else {
+                    break;
+                }
+            }
+        } else {
+            printf("\"Emergency queue full (max %d)\"", MAX_ITEMS);
         }
     } else if (strcmp(op, "pop") == 0 && n > 0) {
         HeapNode minNode = heap[0];
@@ -102,7 +127,9 @@ void run_heap(int argc, char *argv[]) {
 
     printf("],\"result\":[");
     for (int i = 0; i < n; i++) {
-        printf("{\"priority\":%d,\"name\":\"%s\"}%s", heap[i].priority, heap[i].name, (i < n - 1) ? "," : "");
+        printf("{\"priority\":%d,\"name\":", heap[i].priority);
+        print_json_str(heap[i].name);
+        printf("}%s", (i < n - 1) ? "," : "");
     }
     printf("]}\n");
 }
@@ -164,7 +191,9 @@ void run_queue(int argc, char *argv[]) {
     int first = 1;
     while (curr) {
         if (!first) printf(",");
-        printf("{\"token\":%d,\"name\":\"%s\"}", curr->token, curr->name);
+        printf("{\"token\":%d,\"name\":", curr->token);
+        print_json_str(curr->name);
+        printf("}");
         first = 0;
         QNode *next = curr->next;
         free(curr);
