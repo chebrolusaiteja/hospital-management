@@ -32,9 +32,13 @@
 
     <div class="main-area">
       <header class="topbar">
-        <div>
+        <div class="form-row">
+          <svg class="ecg-line" viewBox="0 0 90 26" aria-hidden="true">
+            <polyline points="0,14 20,14 26,6 32,22 38,2 44,24 50,14 90,14" />
+          </svg>
           <strong>{{ user.full_name }}</strong>
           <span class="badge">{{ user.role }}</span>
+          <span class="live-pill"><span class="live-dot"></span>Live</span>
         </div>
         <div class="form-row">
           <button id="theme-toggle" class="btn">🌙 Dark Mode</button>

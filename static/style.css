@@ -68,7 +68,15 @@ a:hover { text-decoration: underline; }
   display: grid;
   place-items: center;
   padding: 28px 20px;
-  background: radial-gradient(circle at top left, #1e3a8a 0%, #0b1220 55%, #020617 100%);
+  background: radial-gradient(circle at 15% 20%, rgba(56, 189, 248, 0.22) 0%, transparent 40%),
+              radial-gradient(circle at 85% 80%, rgba(99, 102, 241, 0.25) 0%, transparent 45%),
+              linear-gradient(135deg, #050a18 0%, #0b1530 55%, #020617 100%);
+  background-size: 140% 140%;
+  animation: auroraShift 14s ease-in-out infinite alternate;
+}
+@keyframes auroraShift {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 100% 50%; }
 }
 .auth-card {
   width: min(460px, 100%);
@@ -189,15 +197,80 @@ a:hover { text-decoration: underline; }
 
 /* Cards & Grids */
 .card {
+  position: relative;
+  overflow: hidden;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   padding: 20px;
   margin-bottom: 18px;
   box-shadow: var(--shadow-sm);
-  transition: box-shadow 0.2s var(--ease), transform 0.2s var(--ease);
+  transition: box-shadow 0.25s var(--ease), transform 0.25s var(--ease), border-color 0.25s var(--ease);
 }
-.card:hover { box-shadow: var(--shadow-md); }
+.card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #38bdf8, #6366f1, transparent);
+  opacity: 0.55;
+}
+.card:hover {
+  box-shadow: 0 16px 36px -8px rgba(37, 99, 235, 0.16), var(--shadow-md);
+  border-color: rgba(59, 130, 246, 0.35);
+  transform: translateY(-2px);
+}
+.grid-4 .card { animation: cardPop 0.45s var(--ease) backwards; }
+.grid-4 .card:nth-child(2) { animation-delay: 0.05s; }
+.grid-4 .card:nth-child(3) { animation-delay: 0.1s; }
+.grid-4 .card:nth-child(4) { animation-delay: 0.15s; }
+.grid-4 .card:nth-child(5) { animation-delay: 0.2s; }
+.grid-4 .card:nth-child(6) { animation-delay: 0.25s; }
+@keyframes cardPop {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Live Pulse & ECG Motion */
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+  animation: pulseGlow 1.6s ease-in-out infinite;
+}
+@keyframes pulseGlow {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.45); opacity: 0.55; }
+}
+.ecg-line {
+  width: 72px;
+  height: 22px;
+  stroke: #38bdf8;
+  stroke-width: 2;
+  fill: none;
+  stroke-dasharray: 120;
+  stroke-dashoffset: 120;
+  animation: ecgDraw 2.2s linear infinite;
+}
+@keyframes ecgDraw {
+  to { stroke-dashoffset: -120; }
+}
 .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
 .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 16px; margin-bottom: 4px; }
 .stat-num {
