@@ -102,3 +102,21 @@ function openPayModal(aid, onDone) {
     if (onDone) onDone();
   };
 }
+
+/* Auto-wrap tables for mobile scroll & ensure accessible labels on placeholder-only inputs */
+document.addEventListener("DOMContentLoaded", () => {
+  document.querySelectorAll("table").forEach((tbl) => {
+    if (!tbl.parentElement.classList.contains("table-wrap")) {
+      const wrap = document.createElement("div");
+      wrap.className = "table-wrap";
+      tbl.parentNode.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+    }
+  });
+  document.querySelectorAll("input, select, textarea").forEach((el) => {
+    if (!el.getAttribute("aria-label")) {
+      const label = el.getAttribute("placeholder") || el.id || "Input";
+      el.setAttribute("aria-label", label);
+    }
+  });
+});

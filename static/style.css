@@ -230,6 +230,7 @@ input:focus, select:focus, textarea:focus {
 
 .btn {
   padding: 8px 14px;
+  min-height: 38px;
   border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--card);
@@ -250,6 +251,15 @@ input:focus, select:focus, textarea:focus {
 .btn.danger:hover { background: var(--danger-hover); }
 .btn.success { background: var(--success); color: #fff; border-color: var(--success); }
 .btn.success:hover { background: var(--success-hover); }
+button:focus-visible, a:focus-visible, .nav-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
 
 /* Badges */
 .badge {
@@ -311,8 +321,9 @@ tbody tr:hover { background: var(--surface-2); }
 
 @media (max-width: 768px) {
   .layout { flex-direction: column; }
-  .sidebar { width: 100%; flex-direction: row; overflow-x: auto; padding: 10px; }
+  .sidebar { width: 100%; flex-direction: row; overflow-x: auto; padding: 10px; gap: 6px; }
   .sidebar .brand { display: none; }
+  .nav-btn { white-space: nowrap; flex-shrink: 0; }
   .content { padding: 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
