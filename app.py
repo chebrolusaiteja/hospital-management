@@ -191,7 +191,10 @@ def index():
 
 @app.route("/login")
 def login_page():
-    return redirect("/") if session.get("user") else render_template("login.html")
+    if session.get("user"):
+        return redirect("/")
+    role = request.args.get("role", "")
+    return render_template("login.html", selected_role=role)
 
 
 @app.route("/register")
@@ -237,6 +240,9 @@ def login():
         return jsonify({"error": "Your account is awaiting Admin approval"}), 403
     if user["status"] == "Rejected":
         return jsonify({"error": "Your application was declined by Admin"}), 403
+    expected_role = d.get("expected_role")
+    if expected_role and user["role"] != expected_role:
+        return jsonify({"error": f"This account is a {user['role']} account. Please sign in through the {user['role']} Portal."}), 403
     session["user"] = {
         "id": user["id"],
         "username": user["username"],

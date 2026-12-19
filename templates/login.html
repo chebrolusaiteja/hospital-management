@@ -3,32 +3,80 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sign In — MediCore HMS</title>
+  <title>MediCore HMS — Select Portal</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
   <div id="toast-container"></div>
   <div class="auth-wrap">
-    <div class="auth-card">
-      <h1>🏥 MediCore HMS</h1>
-      <p class="muted">Sign in to access your Admin, Doctor, Patient, or Receptionist portal.</p>
-      <form id="login-form" class="auth-form">
-        <input type="text" id="login-user" placeholder="Username" required />
-        <input type="password" id="login-pass" placeholder="Password" required />
-        <button type="submit" class="btn primary">Sign In</button>
-      </form>
-      <p class="muted" style="margin-top:16px;">New here? <a href="/register">Create an account or apply as Doctor / Receptionist →</a></p>
-      <p class="muted" style="font-size:0.8rem;">Demo logins: <code>admin/admin123</code>, <code>doctor/doctor123</code>, <code>receptionist/recep123</code></p>
+    <div style="width:min(920px, 100%);">
+      <div style="text-align:center; color:#fff; margin-bottom:24px;">
+        <h1 style="margin:0; font-size:2rem;">🏥 MediCore Hospital Management</h1>
+        <p style="opacity:0.85; margin:6px 0 0;">Choose your dedicated portal to sign in</p>
+      </div>
+
+      <div class="grid-4" style="margin-bottom:20px;">
+        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Admin' else '' }}" data-role="Admin">
+          <div class="portal-icon">🛡️</div>
+          <strong>Admin Portal</strong>
+          <span>Approvals, Routing, Beds &amp; Analytics</span>
+        </button>
+        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Doctor' else '' }}" data-role="Doctor">
+          <div class="portal-icon">🩺</div>
+          <strong>Doctor Portal</strong>
+          <span>Routed Patients, Rx &amp; Lab Orders</span>
+        </button>
+        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Patient' else '' }}" data-role="Patient">
+          <div class="portal-icon">🧑</div>
+          <strong>Patient Portal</strong>
+          <span>Book Visits, Rx, Bills &amp; Card</span>
+        </button>
+        <button type="button" class="portal-pick {{ 'active' if selected_role == 'Receptionist' else '' }}" data-role="Receptionist">
+          <div class="portal-icon">📋</div>
+          <strong>Receptionist Portal</strong>
+          <span>Walk-Ins, OPD &amp; Emergency Queues</span>
+        </button>
+      </div>
+
+      <div class="auth-card" style="margin:0 auto;">
+        <h2 id="login-title" style="margin:0 0 6px;">Sign In</h2>
+        <p class="muted" id="login-sub">Select a portal above or enter your credentials.</p>
+        <form id="login-form" class="auth-form">
+          <input type="text" id="login-user" placeholder="Username" required />
+          <input type="password" id="login-pass" placeholder="Password" required />
+          <button type="submit" class="btn primary">Sign In to Portal</button>
+        </form>
+        <p class="muted" style="margin-top:14px;">New patient or applying as staff? <a href="/register">Create account / Apply →</a></p>
+        <p class="muted" style="font-size:0.8rem;">Demo: <code>admin/admin123</code> · <code>doctor/doctor123</code> · <code>receptionist/recep123</code></p>
+      </div>
     </div>
   </div>
   <script src="/static/common.js"></script>
   <script>
+    let expectedRole = "{{ selected_role or '' }}";
+    function syncRoleUI() {
+      document.querySelectorAll(".portal-pick").forEach((b) => b.classList.toggle("active", b.dataset.role === expectedRole));
+      $("#login-title").textContent = expectedRole ? `${expectedRole} Portal Sign In` : "Sign In";
+      $("#login-sub").textContent = expectedRole ? `Signing in exclusively to the ${expectedRole} dashboard.` : "Select a portal above or sign in with any role.";
+    }
+    document.querySelectorAll(".portal-pick").forEach((b) => {
+      b.onclick = () => {
+        expectedRole = b.dataset.role;
+        syncRoleUI();
+      };
+    });
+    syncRoleUI();
+
     $("#login-form").onsubmit = async (e) => {
       e.preventDefault();
       try {
         const res = await api("/api/login", {
           method: "POST",
-          body: JSON.stringify({ username: $("#login-user").value, password: $("#login-pass").value }),
+          body: JSON.stringify({
+            username: $("#login-user").value,
+            password: $("#login-pass").value,
+            expected_role: expectedRole || null,
+          }),
         });
         location.href = res.redirect || "/";
       } catch (err) {

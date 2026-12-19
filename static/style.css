@@ -33,6 +33,11 @@ a { color: var(--primary); text-decoration: none; }
 .role-tabs { display: flex; gap: 6px; margin-top: 14px; }
 .role-tab { flex: 1; padding: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 8px; cursor: pointer; font-weight: 600; }
 .role-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+.portal-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 16px; border-radius: 14px; border: 2px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.1); color: #fff; cursor: pointer; text-align: left; transition: all 0.15s; }
+.portal-pick:hover { background: rgba(255,255,255,0.18); transform: translateY(-2px); }
+.portal-pick.active { background: var(--card); color: var(--text); border-color: #60a5fa; box-shadow: 0 12px 28px rgba(0,0,0,0.25); }
+.portal-pick span { font-size: 0.8rem; opacity: 0.8; }
+.portal-icon { font-size: 1.5rem; }
 
 /* Portal Layout */
 .layout { display: flex; min-height: 100vh; }

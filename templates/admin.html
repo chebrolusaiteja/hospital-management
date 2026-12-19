@@ -12,7 +12,6 @@
 <button class="nav-btn" data-panel="doctors">Doctors</button>
 <button class="nav-btn" data-panel="patients">Patients</button>
 <button class="nav-btn" data-panel="receptionists">Receptionists</button>
-<button class="nav-btn" data-panel="queues">Emergency &amp; OPD</button>
 <button class="nav-btn" data-panel="audit">Audit Log</button>
 {% endblock %}
 
@@ -134,31 +133,6 @@
       <thead><tr><th>ID</th><th>Full Name</th><th>Username</th><th>Phone</th><th>Status</th></tr></thead>
       <tbody id="rec-list-body"></tbody>
     </table>
-  </div>
-</section>
-
-<!-- Queues -->
-<section id="panel-queues" class="panel">
-  <div class="grid-2">
-    <div class="card">
-      <h3>🚨 Emergency Queue (C Min-Heap)</h3>
-      <div class="form-row" style="margin-bottom:12px;">
-        <input type="number" id="heap-prio" placeholder="Severity (1=High)" min="1" max="10" value="2" />
-        <input type="text" id="heap-name" placeholder="Patient Name" />
-        <button id="heap-push" class="btn primary">Admit</button>
-        <button id="heap-pop" class="btn danger">Treat Next</button>
-      </div>
-      <div id="heap-out" class="dsa-visual"></div>
-    </div>
-    <div class="card">
-      <h3>🎫 OPD Token Queue (C Linked List)</h3>
-      <div class="form-row" style="margin-bottom:12px;">
-        <input type="text" id="opd-name" placeholder="Patient Name" />
-        <button id="opd-enq" class="btn primary">Issue Token</button>
-        <button id="opd-deq" class="btn danger">Call Next</button>
-      </div>
-      <div id="opd-out" class="dsa-visual"></div>
-    </div>
   </div>
 </section>
 
@@ -367,28 +341,9 @@
   $("#a-search").oninput = loadAppts;
   $("#p-search").oninput = loadPatients;
 
-  $("#heap-push").onclick = async () => {
-    const res = await api("/api/queues/emergency", { method: "POST", body: JSON.stringify({ action: "push", priority: $("#heap-prio").value, name: $("#heap-name").value || "Patient" }) });
-    $("#heap-name").value = "";
-    renderQueueReport("heap", res, $("#heap-out"));
-    loadOverview();
-  };
-  $("#heap-pop").onclick = async () => {
-    renderQueueReport("heap", await api("/api/queues/emergency", { method: "POST", body: JSON.stringify({ action: "pop" }) }), $("#heap-out"));
-    loadOverview();
-  };
-  $("#opd-enq").onclick = async () => {
-    const res = await api("/api/queues/opd", { method: "POST", body: JSON.stringify({ action: "enqueue", name: $("#opd-name").value || "Patient" }) });
-    $("#opd-name").value = "";
-    renderQueueReport("queue", res, $("#opd-out"));
-  };
-  $("#opd-deq").onclick = async () => renderQueueReport("queue", await api("/api/queues/opd", { method: "POST", body: JSON.stringify({ action: "dequeue" }) }), $("#opd-out"));
-
   async function loadAll() {
     await Promise.all([loadDoctors(), loadPatients()]);
     await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadReceptionists()]);
-    renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
-    renderQueueReport("queue", await api("/api/queues/opd"), $("#opd-out"));
   }
   loadAll();
 </script>
