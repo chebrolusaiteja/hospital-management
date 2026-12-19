@@ -36,9 +36,9 @@
           <input type="text" id="r-spec" placeholder="Specialization (e.g. Cardiology)" />
           <input type="text" id="r-license" placeholder="Medical License Number" />
         </div>
-        <input type="email" id="r-email" placeholder="Email Address (used to sign in)" required />
-        <input type="text" id="r-user" class="hidden" placeholder="Choose Username" />
-        <input type="password" id="r-pass" placeholder="Choose Password" required />
+        <input type="email" id="r-email" placeholder="Email Address (used to sign in)" autocomplete="email" required />
+        <input type="text" id="r-user" class="hidden" placeholder="Choose Username" autocomplete="username" />
+        <input type="password" id="r-pass" placeholder="Choose Password" autocomplete="new-password" required />
         {% if turnstile_site_key %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="signup"></div>{% endif %}
         <button type="submit" class="btn primary" id="reg-btn">Create Patient Account</button>
       </form>

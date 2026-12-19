@@ -38,6 +38,13 @@
         <input type="text" id="pp-disease" placeholder="Primary Health Concern" required />
         <button type="submit" class="btn primary">Update Profile</button>
       </form>
+      <hr style="margin:18px 0; border-color:var(--border);" />
+      <h3>🔑 Reset / Change Password</h3>
+      <form id="pat-pwd-form" class="modal-form">
+        <input type="password" id="pp-cur-pwd" placeholder="Current Password" autocomplete="current-password" required />
+        <input type="password" id="pp-new-pwd" placeholder="New Password (min 4 chars)" minlength="4" autocomplete="new-password" required />
+        <button type="submit" class="btn primary">Update Password</button>
+      </form>
     </div>
     <div class="card">
       <div class="row-between">
@@ -146,6 +153,18 @@
     await api("/api/patient/profile", { method: "PUT", body: JSON.stringify({ age: $("#pp-age").value, phone: $("#pp-phone").value, disease: $("#pp-disease").value }) });
     toast("Profile updated");
     loadPatientPortal();
+  };
+
+  $("#pat-pwd-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: $("#pp-cur-pwd").value, new_password: $("#pp-new-pwd").value }),
+      });
+      e.target.reset();
+      toast("Password updated successfully");
+    } catch (err) { toast(err.message, true); }
   };
 
   loadPatientPortal();
