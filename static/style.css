@@ -433,24 +433,25 @@ tbody tr:hover { background: var(--surface-2); }
   border-radius: 14px;
   padding: 18px;
   background: var(--card);
-  transform: perspective(1000px) translateZ(0);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s var(--ease), box-shadow 0.24s var(--ease);
+  will-change: transform;
+  transform: translateZ(0);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s var(--ease);
 }
 .facility-card:hover {
-  transform: perspective(1000px) translateY(-3px) rotateX(1.2deg);
+  transform: translateY(-2px) translateZ(0);
   border-color: var(--primary);
-  box-shadow: 0 12px 28px -10px rgba(15, 124, 110, 0.18);
 }
 .grid-4 .card {
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s var(--ease);
+  will-change: transform;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s var(--ease);
 }
 .grid-4 .card:hover {
-  transform: perspective(1000px) translateY(-2px);
+  transform: translateY(-2px);
   border-color: var(--primary);
 }
 .topbar {
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
 }
 .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
 .meter-track {
