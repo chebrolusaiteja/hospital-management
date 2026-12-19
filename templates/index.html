@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediCore — Hospital Management System</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <div id="toast-container"></div>
+
+  <!-- Login Overlay -->
+  <div id="login-overlay" class="overlay">
+    <div class="card login-card">
+      <h2>🏥 MediCore Login</h2>
+      <p class="muted">Sign in with your role (admin / doctor / receptionist)</p>
+      <form id="login-form">
+        <input type="text" id="login-user" placeholder="Username (e.g. admin)" required />
+        <input type="password" id="login-pass" placeholder="Password (e.g. admin123)" required />
+        <button type="submit" class="btn primary">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Main App -->
+  <div id="app" class="hidden">
+    <header class="topbar">
+      <div class="brand">🏥 MediCore HMS <span id="role-badge" class="badge"></span></div>
+      <div class="topbar-actions">
+        <button id="theme-toggle" class="btn">🌙 Dark Mode</button>
+        <button id="logout-btn" class="btn danger">Logout</button>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+      <button class="tab-btn" data-tab="patients">Patients</button>
+      <button class="tab-btn" data-tab="doctors">Doctors</button>
+      <button class="tab-btn" data-tab="appointments">Appointments</button>
+      <button class="tab-btn" data-tab="queues">Emergency &amp; OPD</button>
+      <button class="tab-btn" data-tab="dsalab">DSA Lab</button>
+    </nav>
+
+    <main class="container">
+      <!-- Dashboard -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <div class="grid-2">
+          <div class="card stat-card"><h3>Total Doctors</h3><p id="stat-doctors" class="stat-num">0</p></div>
+          <div class="card stat-card"><h3>Today's Appointments</h3><p id="stat-today" class="stat-num">0</p></div>
+        </div>
+        <div class="grid-2">
+          <div class="card"><h3>Patients Per Day</h3><canvas id="chart-patients"></canvas></div>
+          <div class="card"><h3>Common Diseases</h3><canvas id="chart-diseases"></canvas></div>
+        </div>
+      </section>
+
+      <!-- Patients -->
+      <section id="tab-patients" class="tab-panel">
+        <div class="card">
+          <h3>Add Patient</h3>
+          <form id="patient-form" class="form-row">
+            <input type="text" id="p-name" placeholder="Name" required />
+            <input type="number" id="p-age" placeholder="Age" required />
+            <select id="p-gender"><option>Male</option><option>Female</option><option>Other</option></select>
+            <input type="text" id="p-disease" placeholder="Disease" required />
+            <input type="text" id="p-phone" placeholder="Phone" />
+            <button type="submit" class="btn primary">Add Patient</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="row-between">
+            <h3>Patients</h3>
+            <input type="search" id="p-search" placeholder="Search name or disease..." />
+          </div>
+          <table>
+            <thead><tr><th>ID</th><th>Name</th><th>Age</th><th>Gender</th><th>Disease</th><th>Phone</th><th>Actions</th></tr></thead>
+            <tbody id="patients-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Doctors -->
+      <section id="tab-doctors" class="tab-panel">
+        <div class="card">
+          <h3>Add Doctor</h3>
+          <form id="doctor-form" class="form-row">
+            <input type="text" id="d-name" placeholder="Doctor Name" required />
+            <input type="text" id="d-spec" placeholder="Specialization" required />
+            <input type="text" id="d-phone" placeholder="Phone" />
+            <button type="submit" class="btn primary">Add Doctor</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="row-between">
+            <h3>Doctors</h3>
+            <input type="search" id="d-search" placeholder="Search doctor or specialization..." />
+          </div>
+          <table>
+            <thead><tr><th>ID</th><th>Name</th><th>Specialization</th><th>Phone</th></tr></thead>
+            <tbody id="doctors-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Appointments -->
+      <section id="tab-appointments" class="tab-panel">
+        <div class="card">
+          <h3>Book Appointment</h3>
+          <form id="appt-form" class="form-row">
+            <select id="a-patient" required></select>
+            <select id="a-doctor" required></select>
+            <input type="date" id="a-date" required />
+            <input type="text" id="a-notes" placeholder="Notes" />
+            <button type="submit" class="btn primary">Book</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="row-between">
+            <h3>Appointments</h3>
+            <div class="form-row">
+              <label><input type="checkbox" id="a-today" /> Today only</label>
+              <input type="search" id="a-search" placeholder="Filter patient, doctor, disease..." />
+            </div>
+          </div>
+          <table>
+            <thead><tr><th>ID</th><th>Patient</th><th>Disease</th><th>Doctor</th><th>Date</th><th>Status</th></tr></thead>
+            <tbody id="appts-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Emergency & OPD Queues -->
+      <section id="tab-queues" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <h3>🚨 Emergency Queue (C Min-Heap)</h3>
+            <div class="form-row">
+              <input type="number" id="heap-prio" placeholder="Severity (1=High)" min="1" max="10" value="2" />
+              <input type="text" id="heap-name" placeholder="Patient Name" />
+              <button id="heap-push" class="btn primary">Push</button>
+              <button id="heap-pop" class="btn danger">Treat Next (Pop)</button>
+            </div>
+            <pre id="heap-out" class="console"></pre>
+          </div>
+          <div class="card">
+            <h3>🎫 OPD Token Queue (C Linked List)</h3>
+            <div class="form-row">
+              <input type="text" id="opd-name" placeholder="Patient Name" />
+              <button id="opd-enq" class="btn primary">Issue Token</button>
+              <button id="opd-deq" class="btn danger">Call Next</button>
+            </div>
+            <pre id="opd-out" class="console"></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- DSA Lab -->
+      <section id="tab-dsalab" class="tab-panel">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Sorting (Bubble Sort with Steps)</h3>
+            <input type="text" id="dsa-sort-in" value="45,12,88,23,5,61" />
+            <button id="btn-sort" class="btn primary">Run Sort</button>
+          </div>
+          <div class="card">
+            <h3>Binary Search (with Steps)</h3>
+            <input type="text" id="dsa-bs-arr" value="5,12,23,45,61,88" />
+            <input type="number" id="dsa-bs-target" value="45" />
+            <button id="btn-bsearch" class="btn primary">Run Binary Search</button>
+          </div>
+          <div class="card">
+            <h3>BST Insert &amp; Search</h3>
+            <input type="text" id="dsa-bst-arr" value="50,30,70,20,40,60,80" />
+            <input type="number" id="dsa-bst-target" value="40" />
+            <button id="btn-bst" class="btn primary">Run BST</button>
+          </div>
+          <div class="card">
+            <h3>Graph Shortest Path (Dijkstra)</h3>
+            <select id="dsa-g-src"><option value="0">Reception (0)</option><option value="1">ER (1)</option><option value="2">ICU (2)</option><option value="3">Lab (3)</option><option value="4">Pharmacy (4)</option></select>
+            <select id="dsa-g-dst"><option value="4">Pharmacy (4)</option><option value="2">ICU (2)</option><option value="3">Lab (3)</option><option value="1">ER (1)</option><option value="0">Reception (0)</option></select>
+            <button id="btn-graph" class="btn primary">Find Shortest Path</button>
+          </div>
+          <div class="card">
+            <h3>Stack Undo</h3>
+            <input type="text" id="dsa-stack-in" value="AddPatient,BookAppt,UpdateRecord,Prescribe" />
+            <input type="number" id="dsa-stack-undo" value="1" min="1" />
+            <button id="btn-stack" class="btn primary">Run Stack Undo</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3>C Engine Output (JSON Steps &amp; Result)</h3>
+          <pre id="dsa-out" class="console"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
