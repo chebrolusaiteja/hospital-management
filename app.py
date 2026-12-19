@@ -239,6 +239,17 @@ def init_db():
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
 
+        CREATE TABLE IF NOT EXISTS patient_documents (
+            id SERIAL PRIMARY KEY,
+            patient_id INT REFERENCES patients(id) ON DELETE CASCADE,
+            title VARCHAR(160) NOT NULL,
+            doc_type VARCHAR(40) DEFAULT 'Report',
+            filename VARCHAR(200) NOT NULL,
+            mime_type VARCHAR(100) NOT NULL,
+            file_data TEXT NOT NULL,
+            uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
             ward VARCHAR(32) NOT NULL,
@@ -1335,6 +1346,64 @@ def reschedule_own_appointment(aid):
     cur.close()
     conn.close()
     return jsonify(row or {"error": "Cannot reschedule this appointment"}), 200 if row else 400
+
+
+@app.route("/api/patient/documents", methods=["GET", "POST"])
+@login_required(roles=["Patient"])
+def patient_documents():
+    import base64
+    pid = session["user"].get("patient_id")
+    conn = get_db()
+    cur = conn.cursor()
+    if request.method == "POST":
+        f = request.files.get("file")
+        title = (request.form.get("title") or "").strip()
+        doc_type = (request.form.get("doc_type") or "Report").strip()
+        if not f or not f.filename:
+            cur.close(); conn.close()
+            return jsonify({"error": "Please select a file"}), 400
+        allowed_ext = {".pdf", ".png", ".jpg", ".jpeg", ".webp", ".txt"}
+        ext = os.path.splitext(f.filename)[1].lower()
+        if ext not in allowed_ext:
+            cur.close(); conn.close()
+            return jsonify({"error": "Allowed file types: PDF, PNG, JPG, WEBP, TXT"}), 400
+        raw = f.read()
+        if len(raw) > 2 * 1024 * 1024:
+            cur.close(); conn.close()
+            return jsonify({"error": "File size must be under 2 MB"}), 400
+        b64 = base64.b64encode(raw).decode("ascii")
+        cur.execute(
+            "INSERT INTO patient_documents (patient_id, title, doc_type, filename, mime_type, file_data) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id, title, doc_type, filename, mime_type, uploaded_at",
+            (pid, title or f.filename, doc_type, f.filename, f.mimetype or "application/octet-stream", b64),
+        )
+        row = cur.fetchone()
+        conn.commit(); cur.close(); conn.close()
+        return jsonify(row), 201
+    cur.execute("SELECT id, title, doc_type, filename, mime_type, uploaded_at FROM patient_documents WHERE patient_id = %s ORDER BY uploaded_at DESC", (pid,))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return jsonify(rows)
+
+
+@app.route("/api/patient/documents/<int:doc_id>", methods=["GET", "DELETE"])
+@login_required(roles=["Patient"])
+def patient_document_item(doc_id):
+    import base64
+    pid = session["user"].get("patient_id")
+    conn = get_db()
+    cur = conn.cursor()
+    if request.method == "DELETE":
+        cur.execute("DELETE FROM patient_documents WHERE id = %s AND patient_id = %s RETURNING id", (doc_id, pid))
+        row = cur.fetchone()
+        conn.commit(); cur.close(); conn.close()
+        return jsonify({"deleted": bool(row)}), 200 if row else 404
+    cur.execute("SELECT filename, mime_type, file_data FROM patient_documents WHERE id = %s AND patient_id = %s", (doc_id, pid))
+    row = cur.fetchone()
+    cur.close(); conn.close()
+    if not row:
+        return jsonify({"error": "Document not found"}), 404
+    data = base64.b64decode(row["file_data"])
+    return send_file(io.BytesIO(data), mimetype=row["mime_type"], as_attachment=True, download_name=row["filename"])
 
 
 # ---------- Receptionist Quick Walk-In ----------

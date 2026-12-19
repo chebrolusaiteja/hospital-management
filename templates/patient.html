@@ -22,6 +22,10 @@
   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/><path d="M9 9v.01"/><path d="M9 12v.01"/><path d="M9 15v.01"/></svg>
   Hospital Facilities
 </button>
+<button class="nav-btn" data-panel="documents">
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+  My Records &amp; Receipts
+</button>
 <button class="nav-btn" data-panel="profile">
   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
   My Profile &amp; Card
@@ -200,6 +204,33 @@
       <input type="search" id="fac-doc-search" placeholder="Search doctor or specialization..." style="min-width:260px;" aria-label="Search specialists" />
     </div>
     <div id="fac-doc-grid" class="grid-3"></div>
+  </div>
+</section>
+
+<section id="panel-documents" class="panel">
+  <div class="card">
+    <h3>Store Medical Report or Receipt</h3>
+    <p class="muted">Upload external lab reports, scans, prescriptions, or payment receipts (PDF, PNG, JPG, TXT — max 2 MB) to keep them safely in your account.</p>
+    <form id="doc-upload-form" class="form-row">
+      <input type="text" id="doc-title" placeholder="Document Title (e.g. Blood Test Report)" style="flex:1;min-width:200px;" required />
+      <select id="doc-type" aria-label="Document type">
+        <option value="Report">Lab Report</option>
+        <option value="Receipt">Payment Receipt</option>
+        <option value="Prescription">Prescription</option>
+        <option value="Scan">Scan / Imaging</option>
+      </select>
+      <input type="file" id="doc-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt" required />
+      <button type="submit" class="btn primary">Upload Document</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>My Stored Documents &amp; Receipts</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Title</th><th>Type</th><th>File</th><th>Uploaded</th><th>Actions</th></tr></thead>
+        <tbody id="doc-body"></tbody>
+      </table>
+    </div>
   </div>
 </section>
 
@@ -490,7 +521,45 @@
   window.cancelAppt = async (id) => {
     await api(`/api/patient/appointments/${id}/cancel`, { method: "PATCH" });
     toast("Appointment cancelled");
-    loadPatientPortal();
+    async function loadDocuments() {
+    const docs = await api("/api/patient/documents");
+    $("#doc-body").innerHTML = docs.map((d) => `
+      <tr>
+        <td><strong>${esc(d.title)}</strong></td>
+        <td><span class="badge">${esc(d.doc_type)}</span></td>
+        <td>${esc(d.filename)}</td>
+        <td class="tabular">${String(d.uploaded_at || "").slice(0, 10)}</td>
+        <td class="form-row">
+          <a class="btn" href="/api/patient/documents/${d.id}" target="_blank">Download</a>
+          <button class="btn danger" onclick="delDoc(${d.id})">Delete</button>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No stored reports or receipts yet.</td></tr>`;
+  }
+  window.delDoc = async (id) => {
+    await api(`/api/patient/documents/${id}`, { method: "DELETE" });
+    toast("Document deleted");
+    loadDocuments();
+  };
+  $("#doc-upload-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fileInput = $("#doc-file");
+    if (!fileInput.files.length) return;
+    const fd = new FormData();
+    fd.append("title", $("#doc-title").value);
+    fd.append("doc_type", $("#doc-type").value);
+    fd.append("file", fileInput.files[0]);
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/api/patient/documents", { method: "POST", headers: { "X-CSRFToken": csrf }, body: fd });
+    const data = await res.json();
+    if (!res.ok) return toast(data.error || "Upload failed", true);
+    e.target.reset();
+    toast("Document saved to your account");
+    loadDocuments();
+  });
+
+  loadPatientPortal();
+  loadDocuments();
   };
   window.rescheduleAppt = (id, curDate) => {
     openModal(`Reschedule Appointment #${id}`, `
@@ -504,7 +573,45 @@
       await api(`/api/patient/appointments/${id}/reschedule`, { method: "PATCH", body: JSON.stringify({ appointment_date: $("#rs-date").value }) });
       $("#modal-overlay").classList.add("hidden");
       toast("Appointment rescheduled");
-      loadPatientPortal();
+      async function loadDocuments() {
+    const docs = await api("/api/patient/documents");
+    $("#doc-body").innerHTML = docs.map((d) => `
+      <tr>
+        <td><strong>${esc(d.title)}</strong></td>
+        <td><span class="badge">${esc(d.doc_type)}</span></td>
+        <td>${esc(d.filename)}</td>
+        <td class="tabular">${String(d.uploaded_at || "").slice(0, 10)}</td>
+        <td class="form-row">
+          <a class="btn" href="/api/patient/documents/${d.id}" target="_blank">Download</a>
+          <button class="btn danger" onclick="delDoc(${d.id})">Delete</button>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No stored reports or receipts yet.</td></tr>`;
+  }
+  window.delDoc = async (id) => {
+    await api(`/api/patient/documents/${id}`, { method: "DELETE" });
+    toast("Document deleted");
+    loadDocuments();
+  };
+  $("#doc-upload-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fileInput = $("#doc-file");
+    if (!fileInput.files.length) return;
+    const fd = new FormData();
+    fd.append("title", $("#doc-title").value);
+    fd.append("doc_type", $("#doc-type").value);
+    fd.append("file", fileInput.files[0]);
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/api/patient/documents", { method: "POST", headers: { "X-CSRFToken": csrf }, body: fd });
+    const data = await res.json();
+    if (!res.ok) return toast(data.error || "Upload failed", true);
+    e.target.reset();
+    toast("Document saved to your account");
+    loadDocuments();
+  });
+
+  loadPatientPortal();
+  loadDocuments();
     };
   };
 
@@ -522,7 +629,45 @@
       });
       e.target.reset();
       toast("Appointment requested! Admin will route it to a doctor.");
-      loadPatientPortal();
+      async function loadDocuments() {
+    const docs = await api("/api/patient/documents");
+    $("#doc-body").innerHTML = docs.map((d) => `
+      <tr>
+        <td><strong>${esc(d.title)}</strong></td>
+        <td><span class="badge">${esc(d.doc_type)}</span></td>
+        <td>${esc(d.filename)}</td>
+        <td class="tabular">${String(d.uploaded_at || "").slice(0, 10)}</td>
+        <td class="form-row">
+          <a class="btn" href="/api/patient/documents/${d.id}" target="_blank">Download</a>
+          <button class="btn danger" onclick="delDoc(${d.id})">Delete</button>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No stored reports or receipts yet.</td></tr>`;
+  }
+  window.delDoc = async (id) => {
+    await api(`/api/patient/documents/${id}`, { method: "DELETE" });
+    toast("Document deleted");
+    loadDocuments();
+  };
+  $("#doc-upload-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fileInput = $("#doc-file");
+    if (!fileInput.files.length) return;
+    const fd = new FormData();
+    fd.append("title", $("#doc-title").value);
+    fd.append("doc_type", $("#doc-type").value);
+    fd.append("file", fileInput.files[0]);
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/api/patient/documents", { method: "POST", headers: { "X-CSRFToken": csrf }, body: fd });
+    const data = await res.json();
+    if (!res.ok) return toast(data.error || "Upload failed", true);
+    e.target.reset();
+    toast("Document saved to your account");
+    loadDocuments();
+  });
+
+  loadPatientPortal();
+  loadDocuments();
     } catch (err) { toast(err.message, true); }
   };
 
@@ -530,9 +675,85 @@
     e.preventDefault();
     await api("/api/patient/profile", { method: "PUT", body: JSON.stringify({ age: $("#pp-age").value, phone: $("#pp-phone").value, disease: $("#pp-disease").value, blood_group: $("#pp-blood").value, allergies: $("#pp-allergies").value }) });
     toast("Profile updated");
-    loadPatientPortal();
+    async function loadDocuments() {
+    const docs = await api("/api/patient/documents");
+    $("#doc-body").innerHTML = docs.map((d) => `
+      <tr>
+        <td><strong>${esc(d.title)}</strong></td>
+        <td><span class="badge">${esc(d.doc_type)}</span></td>
+        <td>${esc(d.filename)}</td>
+        <td class="tabular">${String(d.uploaded_at || "").slice(0, 10)}</td>
+        <td class="form-row">
+          <a class="btn" href="/api/patient/documents/${d.id}" target="_blank">Download</a>
+          <button class="btn danger" onclick="delDoc(${d.id})">Delete</button>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No stored reports or receipts yet.</td></tr>`;
+  }
+  window.delDoc = async (id) => {
+    await api(`/api/patient/documents/${id}`, { method: "DELETE" });
+    toast("Document deleted");
+    loadDocuments();
   };
+  $("#doc-upload-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fileInput = $("#doc-file");
+    if (!fileInput.files.length) return;
+    const fd = new FormData();
+    fd.append("title", $("#doc-title").value);
+    fd.append("doc_type", $("#doc-type").value);
+    fd.append("file", fileInput.files[0]);
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/api/patient/documents", { method: "POST", headers: { "X-CSRFToken": csrf }, body: fd });
+    const data = await res.json();
+    if (!res.ok) return toast(data.error || "Upload failed", true);
+    e.target.reset();
+    toast("Document saved to your account");
+    loadDocuments();
+  });
 
   loadPatientPortal();
+  loadDocuments();
+  };
+
+  async function loadDocuments() {
+    const docs = await api("/api/patient/documents");
+    $("#doc-body").innerHTML = docs.map((d) => `
+      <tr>
+        <td><strong>${esc(d.title)}</strong></td>
+        <td><span class="badge">${esc(d.doc_type)}</span></td>
+        <td>${esc(d.filename)}</td>
+        <td class="tabular">${String(d.uploaded_at || "").slice(0, 10)}</td>
+        <td class="form-row">
+          <a class="btn" href="/api/patient/documents/${d.id}" target="_blank">Download</a>
+          <button class="btn danger" onclick="delDoc(${d.id})">Delete</button>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No stored reports or receipts yet.</td></tr>`;
+  }
+  window.delDoc = async (id) => {
+    await api(`/api/patient/documents/${id}`, { method: "DELETE" });
+    toast("Document deleted");
+    loadDocuments();
+  };
+  $("#doc-upload-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fileInput = $("#doc-file");
+    if (!fileInput.files.length) return;
+    const fd = new FormData();
+    fd.append("title", $("#doc-title").value);
+    fd.append("doc_type", $("#doc-type").value);
+    fd.append("file", fileInput.files[0]);
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/api/patient/documents", { method: "POST", headers: { "X-CSRFToken": csrf }, body: fd });
+    const data = await res.json();
+    if (!res.ok) return toast(data.error || "Upload failed", true);
+    e.target.reset();
+    toast("Document saved to your account");
+    loadDocuments();
+  });
+
+  loadPatientPortal();
+  loadDocuments();
 </script>
 {% endblock %}
