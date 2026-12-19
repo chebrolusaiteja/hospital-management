@@ -58,7 +58,7 @@
     </div>
   </div>
 
-  <div id="assistant-box" class="card hidden no-print" style="position:fixed;bottom:76px;right:20px;width:min(360px,calc(100vw - 32px));z-index:60;box-shadow:0 16px 36px rgba(0,0,0,0.22);">
+  <div id="assistant-box" data-user-name="{{ user.full_name }}" class="card hidden no-print" style="position:fixed;bottom:76px;right:20px;width:min(360px,calc(100vw - 32px));z-index:60;box-shadow:0 16px 36px rgba(0,0,0,0.22);">
     <div class="row-between" style="margin-bottom:8px;">
       <strong>MediCore Care Assistant</strong>
       <div class="form-row">
@@ -67,6 +67,12 @@
           <option value="hi">हिन्दी (Hindi)</option>
           <option value="te">తెలుగు (Telugu)</option>
           <option value="ta">தமிழ் (Tamil)</option>
+          <option value="kn">ಕನ್ನಡ (Kannada)</option>
+          <option value="ml">മലയാളം (Malayalam)</option>
+          <option value="bn">বাংলা (Bengali)</option>
+          <option value="mr">मराठी (Marathi)</option>
+          <option value="gu">ગુજરાતી (Gujarati)</option>
+          <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
           <option value="es">Español</option>
           <option value="fr">Français</option>
           <option value="ar">العربية</option>
