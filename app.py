@@ -78,6 +78,35 @@ def is_rate_limited(bucket_key, limit=10, window=60):
     return False
 
 
+@app.after_request
+def add_security_headers(resp):
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return resp
+
+
+def parse_age(val):
+    age = int(val)
+    if age < 0 or age > 130:
+        raise ValueError("Age must be between 0 and 130")
+    return age
+
+
+def parse_fee(val, default=0.0):
+    fee = float(default if val is None else val)
+    if fee < 0 or fee > 100000:
+        raise ValueError("Fee must be between 0 and 100000")
+    return round(fee, 2)
+
+
+def parse_priority(val):
+    p = int(val)
+    if p < 1 or p > 10:
+        raise ValueError("Priority must be between 1 and 10")
+    return p
+
+
 @app.errorhandler(ValueError)
 @app.errorhandler(KeyError)
 def handle_bad_input(err):
@@ -347,7 +376,7 @@ def register():
         if role == "Patient":
             cur.execute(
                 "INSERT INTO patients (name, age, gender, disease, phone) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                (full_name, int(d.get("age", 25)), d.get("gender", "Other"), d.get("disease", "General Checkup"), d.get("phone", "")),
+                (full_name, parse_age(d.get("age", 25)), d.get("gender", "Other"), d.get("disease", "General Checkup"), d.get("phone", "")),
             )
             pid = cur.fetchone()["id"]
             cur.execute(
@@ -632,7 +661,7 @@ def patients():
         d = request.get_json(force=True)
         cur.execute(
             "INSERT INTO patients (name, age, gender, disease, phone) VALUES (%s, %s, %s, %s, %s) RETURNING *",
-            (d["name"], int(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
+            (d["name"], parse_age(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
         )
         row = cur.fetchone()
         log_audit(cur, session["user"]["username"], f"Added patient {d['name']}")
@@ -666,7 +695,7 @@ def modify_patient(pid):
     d = request.get_json(force=True)
     cur.execute(
         "UPDATE patients SET name=%s, age=%s, gender=%s, disease=%s, phone=%s WHERE id=%s RETURNING *",
-        (d["name"], int(d["age"]), d["gender"], d["disease"], d.get("phone", ""), pid),
+        (d["name"], parse_age(d["age"]), d["gender"], d["disease"], d.get("phone", ""), pid),
     )
     row = cur.fetchone()
     conn.commit()
@@ -740,7 +769,7 @@ def appointments():
         status = "Assigned" if doc_id else "Pending Routing"
         cur.execute(
             "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *",
-            (int(d["patient_id"]), doc_id, d.get("appointment_date"), status, d.get("notes", ""), float(d.get("fee", 50.0))),
+            (int(d["patient_id"]), doc_id, d.get("appointment_date"), status, d.get("notes", ""), parse_fee(d.get("fee"), 50.0)),
         )
         row = cur.fetchone()
         conn.commit()
@@ -789,8 +818,8 @@ def route_appointment(aid):
 @login_required(roles=["Admin", "Receptionist"])
 def pay_appointment(aid):
     d = request.get_json(force=True)
-    c_fee = float(d.get("consultation_fee", 50.0))
-    l_fee = float(d.get("lab_fee", 0.0))
+    c_fee = parse_fee(d.get("consultation_fee"), 50.0)
+    l_fee = parse_fee(d.get("lab_fee"), 0.0)
     total = round(c_fee + l_fee, 2)
     conn = get_db()
     cur = conn.cursor()
@@ -915,7 +944,7 @@ def update_patient_profile():
     cur = conn.cursor()
     cur.execute(
         "UPDATE patients SET age=%s, phone=%s, disease=%s WHERE id=%s RETURNING *",
-        (int(d["age"]), d.get("phone", ""), d.get("disease", ""), pid),
+        (parse_age(d["age"]), d.get("phone", ""), d.get("disease", ""), pid),
     )
     row = cur.fetchone()
     conn.commit()
@@ -972,7 +1001,7 @@ def walkin_checkin():
         cur.execute("LOCK TABLE opd_queue IN EXCLUSIVE MODE")
         cur.execute(
             "INSERT INTO patients (name, age, gender, disease, phone) VALUES (%s, %s, %s, %s, %s) RETURNING *",
-            (name, int(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
+            (name, parse_age(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
         )
         patient = cur.fetchone()
         cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
@@ -1050,7 +1079,7 @@ def emergency_queue_api():
         if action == "push":
             if len(rows) >= 100 or len(csv_q) >= 1900:
                 return jsonify({"error": "Emergency queue capacity reached (100)"}), 400
-            args.extend([int(d.get("priority", 5)), d.get("name", "Patient").replace(",", " ").replace(":", " ")])
+            args.extend([parse_priority(d.get("priority", 5)), d.get("name", "Patient").replace(",", " ").replace(":", " ")])
         res = run_c_engine("heap", args)
         cur.execute("DELETE FROM emergency_queue")
         for item in res["result"]:
