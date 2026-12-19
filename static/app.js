@@ -203,22 +203,11 @@ $("#appt-form").onsubmit = async (e) => {
 $("#a-search").oninput = loadAppts;
 $("#a-today").onchange = loadAppts;
 
-/* C Queues & DSA Lab */
-function formatStepEnglish(op, step) {
-  if (typeof step === "string") return step;
-  if (op === "sort" && step.swap) {
-    return `Swapped positions ${step.swap[0] + 1} and ${step.swap[1] + 1}. Current order: ${step.array.join(", ")}.`;
-  }
-  if (op === "bsearch" && step.mid !== undefined) {
-    return `Checked middle position ${step.mid + 1} (ID ${step.mid_val}) while searching between positions ${step.low + 1} and ${step.high + 1}.`;
-  }
-  return String(step);
-}
-
+/* C Queues (Emergency & OPD) */
 function renderReport(op, res, targetEl) {
   if (!targetEl) return;
   const stepsHtml = (res.steps || [])
-    .map((s, i) => `<div class="step-item"><strong>Step ${i + 1}:</strong> ${formatStepEnglish(op, s)}</div>`)
+    .map((s, i) => `<div class="step-item"><strong>Step ${i + 1}:</strong> ${s}</div>`)
     .join("");
   let summary = "";
   if (op === "heap") {
@@ -231,20 +220,6 @@ function renderReport(op, res, targetEl) {
       ? res.result.map((x) => `Token #${x.token} (${x.name})`).join(" → ")
       : "No patients waiting in OPD.";
     summary = `OPD Waiting Line (${res.result.length} waiting): ${list}`;
-  } else if (op === "sort") {
-    summary = `Final Ordered List: ${res.result.join(", ")}`;
-  } else if (op === "bsearch") {
-    summary = res.result.found
-      ? `Patient ID ${res.result.target} was found at position ${res.result.index + 1}.`
-      : `Patient ID ${res.result.target} was not found in the records.`;
-  } else if (op === "bst") {
-    summary = `The patient record was ${res.result.found ? "found" : "not found"}. All indexed IDs in order: ${res.result.inorder.join(", ")}.`;
-  } else if (op === "graph") {
-    summary = `Fastest route: ${res.result.path.join(" → ")} (total walking distance: ${res.result.distance} units).`;
-  } else if (op === "stack") {
-    summary = res.result.length
-      ? `Remaining recent actions: ${res.result.join(", ")}.`
-      : "All recent actions have been undone.";
   }
   targetEl.innerHTML = `<div class="result-box">${summary}</div>${stepsHtml}`;
 }
@@ -252,7 +227,7 @@ function renderReport(op, res, targetEl) {
 async function callDSA(op, args, outEl) {
   try {
     const res = await api(`/api/dsa/${op}`, { method: "POST", body: JSON.stringify({ args }) });
-    renderReport(op, res, outEl || $("#dsa-visual"));
+    renderReport(op, res, outEl);
     return res;
   } catch (err) {
     toast(err.message, true);
@@ -276,12 +251,6 @@ $("#opd-deq").onclick = async () => {
   const res = await callDSA("queue", ["dequeue", opdData.join(",")], $("#opd-out"));
   if (res) opdData = res.result.map((x) => `${x.token}:${x.name}`);
 };
-
-$("#btn-sort").onclick = () => callDSA("sort", [$("#dsa-sort-in").value], $("#dsa-visual"));
-$("#btn-bsearch").onclick = () => callDSA("bsearch", [$("#dsa-bs-arr").value, $("#dsa-bs-target").value], $("#dsa-visual"));
-$("#btn-bst").onclick = () => callDSA("bst", [$("#dsa-bst-arr").value, $("#dsa-bst-target").value], $("#dsa-visual"));
-$("#btn-graph").onclick = () => callDSA("graph", [$("#dsa-g-src").value, $("#dsa-g-dst").value], $("#dsa-visual"));
-$("#btn-stack").onclick = () => callDSA("stack", [$("#dsa-stack-in").value, $("#dsa-stack-undo").value], $("#dsa-visual"));
 
 function loadAll() {
   loadDashboard();

@@ -39,7 +39,6 @@
       <button class="tab-btn" data-tab="doctors">Doctors</button>
       <button class="tab-btn" data-tab="appointments">Appointments</button>
       <button class="tab-btn" data-tab="queues">Emergency &amp; OPD</button>
-      <button class="tab-btn" data-tab="dsalab">DSA Lab</button>
     </nav>
 
     <main class="container">
@@ -152,61 +151,6 @@
             </div>
             <div id="opd-out" class="dsa-visual"><p class="muted">No OPD tokens issued yet.</p></div>
           </div>
-        </div>
-      </section>
-
-      <!-- DSA Lab -->
-      <section id="tab-dsalab" class="tab-panel">
-        <div class="grid-2">
-          <div class="card">
-            <h3>📊 Rank Patient Ages / Wait Times</h3>
-            <p class="muted">Orders patient ages or wait minutes from lowest to highest.</p>
-            <div class="form-row">
-              <input type="text" id="dsa-sort-in" value="45,12,88,23,5,61" />
-              <button id="btn-sort" class="btn primary">Order List</button>
-            </div>
-          </div>
-          <div class="card">
-            <h3>🔍 Lookup Patient ID in Sorted Records</h3>
-            <p class="muted">Finds a patient ID by halving the sorted record list at each step.</p>
-            <div class="form-row">
-              <input type="text" id="dsa-bs-arr" value="5,12,23,45,61,88" />
-              <input type="number" id="dsa-bs-target" value="45" placeholder="Patient ID" />
-              <button id="btn-bsearch" class="btn primary">Find ID</button>
-            </div>
-          </div>
-          <div class="card">
-            <h3>🗂️ Index &amp; Check Patient Record</h3>
-            <p class="muted">Builds a searchable patient ID index and checks if an ID exists.</p>
-            <div class="form-row">
-              <input type="text" id="dsa-bst-arr" value="50,30,70,20,40,60,80" />
-              <input type="number" id="dsa-bst-target" value="40" placeholder="Check ID" />
-              <button id="btn-bst" class="btn primary">Index &amp; Check</button>
-            </div>
-          </div>
-          <div class="card">
-            <h3>🧭 Fastest Route Between Wards</h3>
-            <p class="muted">Finds the shortest path between hospital departments.</p>
-            <div class="form-row">
-              <select id="dsa-g-src"><option value="0">Reception</option><option value="1">ER</option><option value="2">ICU</option><option value="3">Lab</option><option value="4">Pharmacy</option></select>
-              <span>→</span>
-              <select id="dsa-g-dst"><option value="4">Pharmacy</option><option value="2">ICU</option><option value="3">Lab</option><option value="1">ER</option><option value="0">Reception</option></select>
-              <button id="btn-graph" class="btn primary">Get Route</button>
-            </div>
-          </div>
-          <div class="card">
-            <h3>↩️ Undo Recent Staff Actions</h3>
-            <p class="muted">Reverts the latest hospital actions in reverse order.</p>
-            <div class="form-row">
-              <input type="text" id="dsa-stack-in" value="AddPatient,BookAppt,UpdateRecord,Prescribe" />
-              <input type="number" id="dsa-stack-undo" value="1" min="1" placeholder="Undo count" />
-              <button id="btn-stack" class="btn primary">Undo</button>
-            </div>
-          </div>
-        </div>
-        <div class="card">
-          <h3>Report</h3>
-          <div id="dsa-visual" class="dsa-visual"><p class="muted">Run any action above to see the report in plain English.</p></div>
         </div>
       </section>
     </main>
