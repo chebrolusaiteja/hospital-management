@@ -221,6 +221,7 @@
           <select id="rt-${a.id}" aria-label="Assign doctor for appointment ${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">Assign</button>
           ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadAll)">Pay</button>` : ""}
+          ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptAdmin(${a.id})">Cancel</button>` : ""}
         </td>
       </tr>
     `).join("") || `<tr><td colspan="9" class="muted">No appointments yet.</td></tr>`;
@@ -313,11 +314,18 @@
     loadAll();
   };
   window.delBed = async (bid) => {
+    if (!confirm("Delete this unoccupied bed?")) return;
     try {
       await api(`/api/admin/beds/${bid}`, { method: "DELETE" });
       toast("Bed deleted");
       loadAll();
     } catch (err) { toast(err.message, true); }
+  };
+  window.cancelApptAdmin = async (id) => {
+    if (!confirm("Cancel this appointment?")) return;
+    await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
+    toast("Appointment cancelled");
+    loadAll();
   };
   window.routeAppt = async (id) => {
     await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rt-${id}`).value }) });
@@ -351,6 +359,7 @@
     loadDoctors();
   };
   window.delPatient = async (id) => {
+    if (!confirm("Delete this patient and their appointments?")) return;
     await api(`/api/patients/${id}`, { method: "DELETE" });
     toast("Patient deleted");
     loadAll();

@@ -8,6 +8,7 @@
 
 {% block content %}
 <section id="panel-appointments" class="panel active">
+  <div id="bed-banner" class="card hidden" style="border-left:4px solid var(--success);"></div>
   <div id="opd-banner" class="card hidden" style="border-left:4px solid var(--primary);"></div>
   <div class="card">
     <h3>Request an Appointment</h3>
@@ -54,6 +55,12 @@
   async function loadPatientPortal() {
     const data = await api("/api/patient/me");
     const p = data.patient;
+    if (data.assigned_bed) {
+      $("#bed-banner").classList.remove("hidden");
+      $("#bed-banner").innerHTML = `<strong>🛏️ Admitted Ward &amp; Bed:</strong> ${esc(data.assigned_bed.ward)} — Bed <strong>${esc(data.assigned_bed.bed_number)}</strong>`;
+    } else {
+      $("#bed-banner").classList.add("hidden");
+    }
     if (data.opd_status) {
       $("#opd-banner").classList.remove("hidden");
       $("#opd-banner").innerHTML = `<strong>🎫 Live OPD Queue:</strong> Your Token is <strong>#${data.opd_status.token}</strong> (${data.opd_status.ahead} patient(s) ahead of you).`;

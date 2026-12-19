@@ -103,6 +103,7 @@
           <select id="rd-${a.id}" aria-label="Route doctor for appointment ${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">Route</button>
           ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
+          ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptRec(${a.id})">Cancel</button>` : ""}
         </td>
       </tr>
     `).join("");
@@ -149,6 +150,12 @@
   window.routeAppt = async (id) => {
     await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rd-${id}`).value }) });
     toast("Appointment routed to doctor");
+    loadReceptionist();
+  };
+  window.cancelApptRec = async (id) => {
+    if (!confirm("Cancel this appointment?")) return;
+    await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
+    toast("Appointment cancelled");
     loadReceptionist();
   };
 

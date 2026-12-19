@@ -14,9 +14,10 @@ from psycopg2.extras import RealDictCursor
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "dev-hospital-secret-key")
+app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("HTTPS"))
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 C_BINARY = os.path.join(os.path.dirname(__file__), "hospital.exe" if os.name == "nt" else "hospital")
@@ -385,6 +386,25 @@ def me():
     return jsonify({"user": session.get("user")})
 
 
+@app.route("/api/change-password", methods=["POST"])
+@login_required()
+def change_own_password():
+    d = request.get_json(force=True)
+    cur_pwd = d.get("current_password", "")
+    new_pwd = d.get("new_password", "")
+    if not new_pwd or len(new_pwd) < 4:
+        return jsonify({"error": "New password must be at least 4 characters"}), 400
+    uid = session["user"]["id"]
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("SELECT password_hash FROM users WHERE id = %s", (uid,))
+        row = cur.fetchone()
+        if not row or not check_password_hash(row["password_hash"], cur_pwd):
+            return jsonify({"error": "Current password is incorrect"}), 401
+        cur.execute("UPDATE users SET password_hash = %s WHERE id = %s", (generate_password_hash(new_pwd), uid))
+        log_audit(cur, session["user"]["username"], "Changed own password")
+    return jsonify({"ok": True})
+
+
 # ---------- Admin: Approvals, Doctors, Beds, Audit, Export ----------
 @app.route("/api/admin/applications", methods=["GET"])
 @login_required(roles=["Admin"])
@@ -622,7 +642,9 @@ def patients():
         return jsonify(row), 201
 
     q = f"%{request.args.get('q', '').strip()}%"
-    cur.execute("SELECT * FROM patients WHERE name ILIKE %s OR disease ILIKE %s ORDER BY id DESC", (q, q))
+    limit = min(int(request.args.get("limit", 200)), 500)
+    offset = max(int(request.args.get("offset", 0)), 0)
+    cur.execute("SELECT * FROM patients WHERE name ILIKE %s OR disease ILIKE %s ORDER BY id DESC LIMIT %s OFFSET %s", (q, q, limit, offset))
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -728,6 +750,8 @@ def appointments():
 
     q = f"%{request.args.get('q', '').strip()}%"
     today_only = request.args.get("today") == "true"
+    limit = min(int(request.args.get("limit", 200)), 500)
+    offset = max(int(request.args.get("offset", 0)), 0)
     sql = """
         SELECT a.*, p.name AS patient_name, p.disease, COALESCE(d.name, 'Unassigned') AS doctor_name
         FROM appointments a
@@ -737,8 +761,8 @@ def appointments():
     """
     if today_only:
         sql += " AND a.appointment_date = CURRENT_DATE"
-    sql += " ORDER BY CASE WHEN a.status = 'Pending Routing' THEN 0 ELSE 1 END, a.appointment_date DESC, a.id DESC"
-    cur.execute(sql, (q, q, q))
+    sql += " ORDER BY CASE WHEN a.status = 'Pending Routing' THEN 0 ELSE 1 END, a.appointment_date DESC, a.id DESC LIMIT %s OFFSET %s"
+    cur.execute(sql, (q, q, q, limit, offset))
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -875,9 +899,11 @@ def patient_me():
     cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
     opd_rows = cur.fetchall()
     opd_pos = next(({"token": r["token"], "ahead": idx} for idx, r in enumerate(opd_rows) if patient and r["name"].lower() == patient["name"].lower()), None)
+    cur.execute("SELECT bed_number, ward FROM beds WHERE patient_id = %s LIMIT 1", (pid,))
+    assigned_bed = cur.fetchone()
     cur.close()
     conn.close()
-    return jsonify({"patient": patient, "appointments": appts, "opd_status": opd_pos})
+    return jsonify({"patient": patient, "appointments": appts, "opd_status": opd_pos, "assigned_bed": assigned_bed})
 
 
 @app.route("/api/patient/profile", methods=["PUT"])
@@ -942,25 +968,24 @@ def reschedule_own_appointment(aid):
 def walkin_checkin():
     d = request.get_json(force=True)
     name = d["name"].strip()
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO patients (name, age, gender, disease, phone) VALUES (%s, %s, %s, %s, %s) RETURNING *",
-        (name, int(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
-    )
-    patient = cur.fetchone()
-    cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
-    rows = cur.fetchall()
-    csv_q = ",".join(f"{r['token']}:{r['name']}" for r in rows)
-    next_token = max((r["token"] for r in rows), default=100) + 1
-    res = run_c_engine("queue", ["enqueue", csv_q, next_token, name.replace(",", " ").replace(":", " ")])
-    cur.execute("DELETE FROM opd_queue")
-    for item in res["result"]:
-        cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
-    log_audit(cur, session["user"]["username"], f"Walk-in check-in + OPD Token #{next_token} for {name}")
-    conn.commit()
-    cur.close()
-    conn.close()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("LOCK TABLE opd_queue IN EXCLUSIVE MODE")
+        cur.execute(
+            "INSERT INTO patients (name, age, gender, disease, phone) VALUES (%s, %s, %s, %s, %s) RETURNING *",
+            (name, int(d["age"]), d["gender"], d["disease"], d.get("phone", "")),
+        )
+        patient = cur.fetchone()
+        cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
+        rows = cur.fetchall()
+        csv_q = ",".join(f"{r['token']}:{r['name']}" for r in rows)
+        if len(rows) >= 100 or len(csv_q) >= 1900:
+            return jsonify({"error": "OPD queue capacity reached (100)"}), 400
+        next_token = max((r["token"] for r in rows), default=100) + 1
+        res = run_c_engine("queue", ["enqueue", csv_q, next_token, name.replace(",", " ").replace(":", " ")])
+        cur.execute("DELETE FROM opd_queue")
+        for item in res["result"]:
+            cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
+        log_audit(cur, session["user"]["username"], f"Walk-in check-in + OPD Token #{next_token} for {name}")
     return jsonify({"patient": patient, "token": next_token, "opd": res}), 201
 
 
@@ -1009,55 +1034,55 @@ def dashboard():
 @app.route("/api/queues/emergency", methods=["GET", "POST"])
 @login_required(roles=["Admin", "Doctor", "Receptionist"])
 def emergency_queue_api():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT priority, name FROM emergency_queue ORDER BY id ASC")
-    rows = cur.fetchall()
-    csv_q = ",".join(f"{r['priority']}:{r['name']}" for r in rows)
     if request.method == "GET":
-        cur.close()
-        conn.close()
+        with db_cursor() as (conn, cur):
+            cur.execute("SELECT priority, name FROM emergency_queue ORDER BY id ASC")
+            rows = cur.fetchall()
         return jsonify({"steps": [], "result": rows})
     d = request.get_json(force=True)
     action = d.get("action", "list")
-    args = [action, csv_q]
-    if action == "push":
-        args.extend([int(d.get("priority", 5)), d.get("name", "Patient").replace(",", " ").replace(":", " ")])
-    res = run_c_engine("heap", args)
-    cur.execute("DELETE FROM emergency_queue")
-    for item in res["result"]:
-        cur.execute("INSERT INTO emergency_queue (priority, name) VALUES (%s, %s)", (item["priority"], item["name"]))
-    conn.commit()
-    cur.close()
-    conn.close()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("LOCK TABLE emergency_queue IN EXCLUSIVE MODE")
+        cur.execute("SELECT priority, name FROM emergency_queue ORDER BY id ASC")
+        rows = cur.fetchall()
+        csv_q = ",".join(f"{r['priority']}:{r['name']}" for r in rows)
+        args = [action, csv_q]
+        if action == "push":
+            if len(rows) >= 100 or len(csv_q) >= 1900:
+                return jsonify({"error": "Emergency queue capacity reached (100)"}), 400
+            args.extend([int(d.get("priority", 5)), d.get("name", "Patient").replace(",", " ").replace(":", " ")])
+        res = run_c_engine("heap", args)
+        cur.execute("DELETE FROM emergency_queue")
+        for item in res["result"]:
+            cur.execute("INSERT INTO emergency_queue (priority, name) VALUES (%s, %s)", (item["priority"], item["name"]))
     return jsonify(res)
 
 
 @app.route("/api/queues/opd", methods=["GET", "POST"])
 @login_required(roles=["Admin", "Receptionist"])
 def opd_queue_api():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
-    rows = cur.fetchall()
-    csv_q = ",".join(f"{r['token']}:{r['name']}" for r in rows)
     if request.method == "GET":
-        cur.close()
-        conn.close()
+        with db_cursor() as (conn, cur):
+            cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
+            rows = cur.fetchall()
         return jsonify({"steps": [], "result": rows})
     d = request.get_json(force=True)
     action = d.get("action", "list")
-    args = [action, csv_q]
-    if action == "enqueue":
-        next_token = max((r["token"] for r in rows), default=100) + 1
-        args.extend([next_token, d.get("name", "Patient").replace(",", " ").replace(":", " ")])
-    res = run_c_engine("queue", args)
-    cur.execute("DELETE FROM opd_queue")
-    for item in res["result"]:
-        cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
-    conn.commit()
-    cur.close()
-    conn.close()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("LOCK TABLE opd_queue IN EXCLUSIVE MODE")
+        cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
+        rows = cur.fetchall()
+        csv_q = ",".join(f"{r['token']}:{r['name']}" for r in rows)
+        args = [action, csv_q]
+        if action == "enqueue":
+            if len(rows) >= 100 or len(csv_q) >= 1900:
+                return jsonify({"error": "OPD queue capacity reached (100)"}), 400
+            next_token = max((r["token"] for r in rows), default=100) + 1
+            args.extend([next_token, d.get("name", "Patient").replace(",", " ").replace(":", " ")])
+        res = run_c_engine("queue", args)
+        cur.execute("DELETE FROM opd_queue")
+        for item in res["result"]:
+            cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
     return jsonify(res)
 
 

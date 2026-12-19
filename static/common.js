@@ -44,6 +44,29 @@ if ($("#logout-btn")) {
   };
 }
 
+if ($("#change-pwd-btn")) {
+  $("#change-pwd-btn").onclick = () => {
+    openModal("Change My Password", `
+      <form id="chpwd-form" class="modal-form">
+        <input id="cp-old" type="password" placeholder="Current Password" required />
+        <input id="cp-new" type="password" placeholder="New Password (min 4 chars)" minlength="4" required />
+        <button type="submit" class="btn primary">Update Password</button>
+      </form>
+    `);
+    $("#chpwd-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/change-password", {
+          method: "POST",
+          body: JSON.stringify({ current_password: $("#cp-old").value, new_password: $("#cp-new").value }),
+        });
+        $("#modal-overlay").classList.add("hidden");
+        toast("Password changed successfully");
+      } catch (err) { toast(err.message, true); }
+    };
+  };
+}
+
 document.querySelectorAll(".nav-btn").forEach((btn) => {
   btn.onclick = () => {
     document.querySelectorAll(".nav-btn, .panel").forEach((e) => e.classList.remove("active"));
