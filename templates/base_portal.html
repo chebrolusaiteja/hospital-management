@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}MediCore HMS{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <div id="toast-container"></div>
+
+  <div id="modal-overlay" class="overlay hidden">
+    <div class="card modal-card">
+      <div class="row-between">
+        <h3 id="modal-title">Details</h3>
+        <button id="modal-close" class="btn no-print">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">🏥 MediCore HMS</div>
+      {% block sidebar %}{% endblock %}
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div>
+          <strong>{{ user.full_name }}</strong>
+          <span class="badge">{{ user.role }}</span>
+        </div>
+        <div class="form-row">
+          <button id="theme-toggle" class="btn">🌙 Dark Mode</button>
+          <button id="logout-btn" class="btn danger">Logout</button>
+        </div>
+      </header>
+      <main class="content">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+
+  <script src="/static/common.js"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

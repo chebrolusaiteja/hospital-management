@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In — MediCore HMS</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div id="toast-container"></div>
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <h1>🏥 MediCore HMS</h1>
+      <p class="muted">Sign in to access your Admin, Doctor, Patient, or Receptionist portal.</p>
+      <form id="login-form" class="auth-form">
+        <input type="text" id="login-user" placeholder="Username" required />
+        <input type="password" id="login-pass" placeholder="Password" required />
+        <button type="submit" class="btn primary">Sign In</button>
+      </form>
+      <p class="muted" style="margin-top:16px;">New here? <a href="/register">Create an account or apply as Doctor / Receptionist →</a></p>
+      <p class="muted" style="font-size:0.8rem;">Demo logins: <code>admin/admin123</code>, <code>doctor/doctor123</code>, <code>receptionist/recep123</code></p>
+    </div>
+  </div>
+  <script src="/static/common.js"></script>
+  <script>
+    $("#login-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api("/api/login", {
+          method: "POST",
+          body: JSON.stringify({ username: $("#login-user").value, password: $("#login-pass").value }),
+        });
+        location.href = res.redirect || "/";
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+{% extends "base_portal.html" %}
+{% block title %}Patient Portal — MediCore HMS{% endblock %}
+
+{% block sidebar %}
+<button class="nav-btn active" data-panel="appointments">My Appointments</button>
+<button class="nav-btn" data-panel="card">My Medical Card</button>
+{% endblock %}
+
+{% block content %}
+<section id="panel-appointments" class="panel active">
+  <div class="card">
+    <h3>Request an Appointment</h3>
+    <p class="muted">Submit your preferred date and symptoms. Our Admin will route you to the right specialist.</p>
+    <form id="req-appt-form" class="form-row">
+      <input type="date" id="pa-date" required />
+      <input type="text" id="pa-notes" placeholder="Describe symptoms or reason for visit" style="flex:1; min-width:240px;" required />
+      <button type="submit" class="btn primary">Request Appointment</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>My Appointments</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Date</th><th>Assigned Doctor</th><th>Specialization</th><th>Notes</th><th>Status</th></tr></thead>
+      <tbody id="pa-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="panel-card" class="panel">
+  <div class="card">
+    <div class="row-between">
+      <h3>🏥 My Patient Card &amp; Invoice</h3>
+      <button class="btn primary no-print" onclick="window.print()">🖨️ Print Card</button>
+    </div>
+    <div id="pa-card" class="invoice-box">Loading...</div>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  async function loadPatientPortal() {
+    const data = await api("/api/patient/me");
+    const p = data.patient;
+    if (p) {
+      $("#pa-card").innerHTML = `
+        <p><strong>Patient ID:</strong> #${p.id}</p>
+        <p><strong>Name:</strong> ${esc(p.name)} (${p.age} yrs, ${esc(p.gender)})</p>
+        <p><strong>Phone:</strong> ${esc(p.phone || "N/A")}</p>
+        <p><strong>Primary Concern:</strong> ${esc(p.disease)}</p>
+        <hr/>
+        <p><strong>Standard Consultation Fee:</strong> $50.00</p>
+      `;
+    }
+    $("#pa-body").innerHTML = data.appointments.map((a) => `
+      <tr>
+        <td>${a.id}</td>
+        <td>${a.appointment_date}</td>
+        <td>${esc(a.doctor_name)}</td>
+        <td>${esc(a.specialization)}</td>
+        <td>${esc(a.notes || "")}</td>
+        <td>${statusBadge(a.status)}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="6" class="muted">No appointments requested yet.</td></tr>`;
+  }
+
+  $("#req-appt-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/patient/me", {
+        method: "POST",
+        body: JSON.stringify({ appointment_date: $("#pa-date").value, notes: $("#pa-notes").value }),
+      });
+      e.target.reset();
+      toast("Appointment requested! Admin will route it to a doctor.");
+      loadPatientPortal();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  };
+
+  loadPatientPortal();
+</script>
+{% endblock %}

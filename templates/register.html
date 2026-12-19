@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Create Account — MediCore HMS</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div id="toast-container"></div>
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <h1>🏥 Join MediCore HMS</h1>
+      <p class="muted">Patients get instant access. Doctor &amp; Receptionist applications are reviewed by Admin.</p>
+      <div class="role-tabs">
+        <button type="button" class="role-tab active" data-role="Patient">Patient</button>
+        <button type="button" class="role-tab" data-role="Doctor">Doctor</button>
+        <button type="button" class="role-tab" data-role="Receptionist">Receptionist</button>
+      </div>
+      <form id="reg-form" class="auth-form">
+        <input type="text" id="r-name" placeholder="Full Name" required />
+        <input type="text" id="r-phone" placeholder="Phone Number" />
+        <div id="patient-fields" class="auth-form" style="margin:0;">
+          <div class="form-row">
+            <input type="number" id="r-age" placeholder="Age" value="25" style="flex:1;" />
+            <select id="r-gender" style="flex:1;"><option>Male</option><option>Female</option><option>Other</option></select>
+          </div>
+          <input type="text" id="r-disease" placeholder="Primary Health Concern (optional)" />
+        </div>
+        <div id="doctor-fields" class="auth-form hidden" style="margin:0;">
+          <input type="text" id="r-spec" placeholder="Specialization (e.g. Cardiology)" />
+          <input type="text" id="r-license" placeholder="Medical License Number" />
+        </div>
+        <input type="text" id="r-user" placeholder="Choose Username" required />
+        <input type="password" id="r-pass" placeholder="Choose Password" required />
+        <button type="submit" class="btn primary" id="reg-btn">Create Patient Account</button>
+      </form>
+      <p class="muted" style="margin-top:16px;">Already have an account? <a href="/login">Sign in →</a></p>
+    </div>
+  </div>
+  <script src="/static/common.js"></script>
+  <script>
+    let selectedRole = "Patient";
+    document.querySelectorAll(".role-tab").forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll(".role-tab").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        selectedRole = b.dataset.role;
+        $("#patient-fields").classList.toggle("hidden", selectedRole !== "Patient");
+        $("#doctor-fields").classList.toggle("hidden", selectedRole !== "Doctor");
+        $("#reg-btn").textContent = selectedRole === "Patient" ? "Create Patient Account" : `Submit ${selectedRole} Application`;
+      };
+    });
+
+    $("#reg-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const res = await api("/api/register", {
+          method: "POST",
+          body: JSON.stringify({
+            role: selectedRole,
+            full_name: $("#r-name").value,
+            phone: $("#r-phone").value,
+            age: $("#r-age").value,
+            gender: $("#r-gender").value,
+            disease: $("#r-disease").value || "General Checkup",
+            specialization: $("#r-spec").value,
+            license_no: $("#r-license").value,
+            username: $("#r-user").value,
+            password: $("#r-pass").value,
+          }),
+        });
+        toast(res.message);
+        setTimeout(() => (location.href = "/login"), 1200);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+  </script>
+</body>
+</html>
