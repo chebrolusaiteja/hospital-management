@@ -150,12 +150,15 @@
         <h3 style="margin:0;">Daily Completed Treatment Log</h3>
         <p class="muted" style="margin:4px 0 0;">Automatically recorded when doctors mark a patient checkup completed.</p>
       </div>
-      <div class="form-row">
+      <div class="form-row" style="flex-wrap:wrap;">
         <button id="dl-prev" class="btn">Previous Day</button>
         <input type="date" id="dl-date" aria-label="Select log date" />
         <button id="dl-next" class="btn">Next Day</button>
         <button id="dl-today" class="btn">Today</button>
-        <a id="dl-export" href="/api/admin/daily-logs/export" class="btn primary">Export Day CSV</a>
+        <input type="date" id="dl-from" aria-label="From date" title="Range From" />
+        <input type="date" id="dl-to" aria-label="To date" title="Range To" />
+        <input type="search" id="dl-doc" placeholder="Filter doctor..." style="width:140px;" />
+        <a id="dl-export" href="/api/admin/daily-logs/export" class="btn primary">Export CSV</a>
       </div>
     </div>
     <table>
@@ -288,11 +291,12 @@
     $("#beds-body").innerHTML = beds.map((b) => `
       <tr>
         <td><strong>${esc(b.bed_number)}</strong></td><td>${esc(b.ward)}</td>
-        <td><span class="badge ${b.status === "Available" ? "ok" : "warn"}">${esc(b.status)}</span></td>
+        <td><span class="badge ${b.status === "Available" ? "ok" : (b.status === "Cleaning" ? "" : "warn")}">${esc(b.status)}</span></td>
         <td>${esc(b.patient_name || "—")}</td>
         <td class="form-row">
           <select id="bed-p-${b.id}" aria-label="Select patient for bed ${esc(b.bed_number)}">${patOpts}</select>
           <button class="btn primary" onclick="assignBed(${b.id})">Update</button>
+          ${b.status === "Cleaning" ? `<button class="btn success" onclick="markBedReadyAdmin(${b.id})">Mark Ready</button>` : ""}
           ${b.status === "Available" ? `<button class="btn danger" onclick="delBed(${b.id})">Delete</button>` : ""}
         </td>
       </tr>
@@ -316,8 +320,15 @@
     const dateInput = $("#dl-date");
     if (!dateInput.value) dateInput.value = new Date().toISOString().slice(0, 10);
     const dt = dateInput.value;
-    $("#dl-export").href = `/api/admin/daily-logs/export?date=${encodeURIComponent(dt)}`;
-    const rows = await api(`/api/admin/daily-logs?date=${encodeURIComponent(dt)}`);
+    const fromDt = $("#dl-from").value;
+    const toDt = $("#dl-to").value;
+    const docQ = $("#dl-doc").value.trim();
+    const qs = new URLSearchParams();
+    if (fromDt && toDt) { qs.set("from_date", fromDt); qs.set("to_date", toDt); }
+    else { qs.set("date", dt); }
+    if (docQ) qs.set("doctor", docQ);
+    $("#dl-export").href = `/api/admin/daily-logs/export?${qs.toString()}`;
+    const rows = await api(`/api/admin/daily-logs?${qs.toString()}`);
     let sumEl = $("#dl-summary");
     if (!sumEl) {
       sumEl = document.createElement("div");
@@ -355,15 +366,19 @@
           ${r.lab_test ? `<strong>Lab:</strong> ${esc(r.lab_test)}${r.lab_result ? ` (${esc(r.lab_result)})` : ""}` : ""}
           ${(!r.diagnosis && !r.prescription && !r.lab_test) ? '<span class="muted">Completed</span>' : ""}
           ${r.discharged ? `<br/><span class="badge ok">Discharged${r.discharged_time ? " @ " + esc(r.discharged_time) : ""}</span>` : ""}
+          ${r.feedback_rating ? `<br/><span class="badge">Rating: ${r.feedback_rating}/5${r.feedback_comment ? " — " + esc(r.feedback_comment) : ""}</span>` : ""}
         </td>
         <td>$${Number(r.fee || 50).toFixed(2)} ${r.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
       </tr>
     `).join("") || `<tr><td colspan="5" class="muted">No completed checkups recorded on ${esc(dt)}.</td></tr>`;
   }
-  $("#dl-date").onchange = loadDailyLogs;
-  $("#dl-prev").onclick = () => { $("#dl-date").value = shiftDate($("#dl-date").value, -1); loadDailyLogs(); };
-  $("#dl-next").onclick = () => { $("#dl-date").value = shiftDate($("#dl-date").value, 1); loadDailyLogs(); };
-  $("#dl-today").onclick = () => { $("#dl-date").value = new Date().toISOString().slice(0, 10); loadDailyLogs(); };
+  $("#dl-date").onchange = () => { $("#dl-from").value = ""; $("#dl-to").value = ""; loadDailyLogs(); };
+  $("#dl-from").onchange = loadDailyLogs;
+  $("#dl-to").onchange = loadDailyLogs;
+  $("#dl-doc").oninput = loadDailyLogs;
+  $("#dl-prev").onclick = () => { $("#dl-from").value = ""; $("#dl-to").value = ""; $("#dl-date").value = shiftDate($("#dl-date").value, -1); loadDailyLogs(); };
+  $("#dl-next").onclick = () => { $("#dl-from").value = ""; $("#dl-to").value = ""; $("#dl-date").value = shiftDate($("#dl-date").value, 1); loadDailyLogs(); };
+  $("#dl-today").onclick = () => { $("#dl-from").value = ""; $("#dl-to").value = ""; $("#dl-date").value = new Date().toISOString().slice(0, 10); loadDailyLogs(); };
 
   async function loadReceptionists() {
     const rows = await api("/api/admin/receptionists");
@@ -395,6 +410,12 @@
         loadAudit();
       } catch (err) { toast(err.message, true); }
     };
+  };
+
+  window.markBedReadyAdmin = async (bid) => {
+    const res = await api(`/api/admin/beds/${bid}/ready`, { method: "PATCH" });
+    toast(`Bed ${res.bed_number} is now Available`);
+    loadAll();
   };
 
   window.assignIcuAdmin = async (aid) => {

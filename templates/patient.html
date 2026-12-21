@@ -37,9 +37,17 @@
     </form>
   </div>
   <div class="card">
-    <h3>My Appointments &amp; Prescriptions</h3>
+    <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <h3 style="margin:0;">My Appointments &amp; Prescriptions</h3>
+      <div class="form-row" style="flex-wrap:wrap;">
+        <button type="button" class="btn primary" onclick="setPatFilter('all', this)">All</button>
+        <button type="button" class="btn" onclick="setPatFilter('upcoming', this)">Upcoming</button>
+        <button type="button" class="btn" onclick="setPatFilter('completed', this)">Completed</button>
+        <button type="button" class="btn" onclick="setPatFilter('paid', this)">Paid Receipts</button>
+      </div>
+    </div>
     <table>
-      <thead><tr><th>Token</th><th>Date</th><th>Assigned Doctor</th><th>Notes / Rx</th><th>Billing</th><th>Status</th><th>Action</th></tr></thead>
+      <thead><tr><th>Token</th><th>Date</th><th>Assigned Doctor</th><th>Notes / Rx</th><th>Billing / Receipt</th><th>Status</th><th>Action</th></tr></thead>
       <tbody id="pa-body"></tbody>
     </table>
   </div>
@@ -71,6 +79,52 @@
 <script>
   let patientApptsCache = [];
   let patientProfileCache = null;
+  let patFilter = "all";
+
+  window.setPatFilter = (f, btn) => {
+    patFilter = f;
+    btn.parentElement.querySelectorAll("button").forEach((b) => b.classList.remove("primary"));
+    btn.classList.add("primary");
+    renderPatientAppts();
+  };
+
+  function renderPatientAppts() {
+    const rows = patientApptsCache.filter((a) => {
+      if (patFilter === "upcoming") return a.status === "Pending Routing" || a.status === "Assigned" || a.status === "In Checkup";
+      if (patFilter === "completed") return a.status === "Completed";
+      if (patFilter === "paid") return !!a.paid;
+      return true;
+    });
+    $("#pa-body").innerHTML = rows.map((a) => {
+      const tokHtml = a.token_number
+        ? `<span class="badge ok">Token #${a.token_number}</span>${a.status === "In Checkup" ? '<br/><span class="muted">In Checkup</span>' : (a.ahead_count !== null && a.ahead_count !== undefined ? `<br/><span class="muted">${a.ahead_count === 0 ? "Next up" : a.ahead_count + " ahead"}</span>` : "")}`
+        : `<span class="badge warn">Awaiting Approval</span>`;
+      return `
+      <tr>
+        <td>${tokHtml}</td>
+        <td>${a.appointment_date}${a.follow_up_date ? `<br/><span class="badge">Follow-up: ${a.follow_up_date}</span>` : ""}</td>
+        <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span>${a.doctor_on_leave ? '<br/><span class="badge warn">Doctor on leave — reassigning</span>' : ""}</td>
+        <td>
+          ${esc(a.notes || "")}
+          ${a.diagnosis ? `<br/><strong>Dx:</strong> ${esc(a.diagnosis)}` : ""}
+          ${a.prescription ? `<br/><strong>Rx:</strong> ${esc(a.prescription)}` : ""}
+          ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}${a.lab_result ? ` → <em>${esc(a.lab_result)}</em>` : ""}` : ""}
+        </td>
+        <td>
+          $${Number(a.fee || 50).toFixed(2)}
+          <br/><span class="muted">Cons: $${Number(a.consultation_fee ?? 50).toFixed(2)} + Lab: $${Number(a.lab_fee ?? 0).toFixed(2)}</span>
+          <br/>${a.paid ? `<span class="badge ok">Paid</span>${a.receipt_no ? `<br/><span class="muted">${esc(a.receipt_no)}</span>` : ""}` : '<span class="badge warn">Unpaid</span>'}
+        </td>
+        <td>${statusBadge(a.status)}${a.feedback_rating ? `<br/><span class="badge">Rated ${a.feedback_rating}/5</span>` : ""}</td>
+        <td class="form-row">
+          ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn" onclick="rescheduleAppt(${a.id}, '${a.appointment_date}')">Reschedule</button><button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : ""}
+          ${(a.paid || a.status === "Completed" || a.diagnosis || a.prescription) ? `<button class="btn" onclick="printPatientRx(${a.id})">${a.paid ? "View / Print Receipt" : "Print Rx"}</button>` : ""}
+          ${(a.status === "Completed" && !a.feedback_rating) ? `<button class="btn primary" onclick="openFeedbackModal(${a.id})">Rate Visit</button>` : ""}
+        </td>
+      </tr>
+    `;
+    }).join("") || `<tr><td colspan="7" class="muted">No matching appointments.</td></tr>`;
+  }
 
   async function loadPatientPortal() {
     const data = await api("/api/patient/me");
@@ -128,35 +182,34 @@
         <p><strong>Total Fee:</strong> $${tFee} ${latest && latest.paid ? "(Paid)" : "(Unpaid)"}</p>
       `;
     }
-    $("#pa-body").innerHTML = data.appointments.map((a) => {
-      const tokHtml = a.token_number
-        ? `<span class="badge ok">Token #${a.token_number}</span>${a.status === "In Checkup" ? '<br/><span class="muted">In Checkup</span>' : (a.ahead_count !== null && a.ahead_count !== undefined ? `<br/><span class="muted">${a.ahead_count === 0 ? "Next up" : a.ahead_count + " ahead"}</span>` : "")}`
-        : `<span class="badge warn">Awaiting Approval</span>`;
-      return `
-      <tr>
-        <td>${tokHtml}</td>
-        <td>${a.appointment_date}</td>
-        <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span>${a.doctor_on_leave ? '<br/><span class="badge warn">Doctor on leave — reassigning</span>' : ""}</td>
-        <td>
-          ${esc(a.notes || "")}
-          ${a.diagnosis ? `<br/><strong>Dx:</strong> ${esc(a.diagnosis)}` : ""}
-          ${a.prescription ? `<br/><strong>Rx:</strong> ${esc(a.prescription)}` : ""}
-          ${a.lab_test ? `<br/><strong>Lab:</strong> ${esc(a.lab_test)}${a.lab_result ? ` → <em>${esc(a.lab_result)}</em>` : ""}` : ""}
-        </td>
-        <td>
-          $${Number(a.fee || 50).toFixed(2)}
-          <br/><span class="muted">Cons: $${Number(a.consultation_fee ?? 50).toFixed(2)} + Lab: $${Number(a.lab_fee ?? 0).toFixed(2)}</span>
-          <br/>${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}
-        </td>
-        <td>${statusBadge(a.status)}</td>
-        <td class="form-row">
-          ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn" onclick="rescheduleAppt(${a.id}, '${a.appointment_date}')">Reschedule</button><button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : ""}
-          ${(a.status === "Completed" || a.diagnosis || a.prescription) ? `<button class="btn" onclick="printPatientRx(${a.id})">Print Rx / Receipt</button>` : ""}
-        </td>
-      </tr>
-    `;
-    }).join("") || `<tr><td colspan="7" class="muted">No appointments requested yet.</td></tr>`;
+    renderPatientAppts();
   }
+
+  window.openFeedbackModal = (aid) => {
+    openModal(`Rate Your Visit — Appointment #${aid}`, `
+      <form id="fb-form" class="modal-form">
+        <select id="fb-rating" required>
+          <option value="5">5 — Excellent</option>
+          <option value="4">4 — Good</option>
+          <option value="3">3 — Average</option>
+          <option value="2">2 — Poor</option>
+          <option value="1">1 — Very Poor</option>
+        </select>
+        <textarea id="fb-comment" rows="3" placeholder="Optional feedback about your visit"></textarea>
+        <button type="submit" class="btn primary">Submit Feedback</button>
+      </form>
+    `);
+    $("#fb-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/patient/appointments/${aid}/feedback`, {
+        method: "POST",
+        body: JSON.stringify({ rating: $("#fb-rating").value, comment: $("#fb-comment").value }),
+      });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Thank you for your feedback");
+      loadPatientPortal();
+    };
+  };
 
   window.cancelAppt = async (id) => {
     await api(`/api/patient/appointments/${id}/cancel`, { method: "PATCH" });
@@ -213,12 +266,14 @@
     const a = patientApptsCache.find((x) => x.id === aid);
     if (!a) return;
     const p = patientProfileCache || {};
-    openModal(`Visit Summary & Receipt — Token #${a.token_number || a.id}`, `
+    openModal(`Visit Summary & Receipt — ${a.receipt_no || ("Token #" + (a.token_number || a.id))}`, `
       <div class="invoice-box">
-        <h3>MediCore HMS — Visit Summary</h3>
+        <h3>MediCore HMS — Official Visit &amp; Payment Receipt</h3>
+        ${a.receipt_no ? `<p><strong>Receipt No:</strong> ${esc(a.receipt_no)}</p>` : ""}
         <p><strong>Patient:</strong> ${esc(p.name || "")} (${p.age || "—"} yrs, ${esc(p.gender || "—")})</p>
         <p><strong>Date:</strong> ${a.appointment_date} · <strong>Token:</strong> #${a.token_number || a.id}</p>
         <p><strong>Doctor:</strong> ${esc(a.doctor_name)} (${esc(a.specialization)})</p>
+        ${a.follow_up_date ? `<p><strong>Recommended Follow-Up:</strong> ${a.follow_up_date}</p>` : ""}
         <hr/>
         <p><strong>Diagnosis:</strong> ${esc(a.diagnosis || "—")}</p>
         <p><strong>Prescription (Rx):</strong> ${esc(a.prescription || "—")}</p>

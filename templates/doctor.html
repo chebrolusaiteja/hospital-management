@@ -16,6 +16,7 @@
     </div>
     <div class="form-row">
       <span id="doc-icu-badge" class="badge">ICU Beds: —</span>
+      <input type="search" id="doc-search" placeholder="Search patient or Dx..." />
       <select id="doc-filter">
         <option value="today" selected>Today</option>
         <option value="all">All Appointments</option>
@@ -80,10 +81,12 @@
 
   function renderDocAppts() {
     const f = $("#doc-filter").value;
+    const q = ($("#doc-search")?.value || "").trim().toLowerCase();
     const todayStr = new Date().toISOString().slice(0, 10);
     const rows = allDocAppts.filter((a) => {
-      if (f === "today") return a.appointment_date === todayStr;
-      if (f === "In Checkup" || f === "Assigned" || f === "Completed") return a.status === f;
+      if (f === "today" && a.appointment_date !== todayStr) return false;
+      if ((f === "In Checkup" || f === "Assigned" || f === "Completed") && a.status !== f) return false;
+      if (q && !`${a.patient_name} ${a.disease || ""} ${a.diagnosis || ""}`.toLowerCase().includes(q)) return false;
       return true;
     });
     $("#doc-appts-body").innerHTML = rows.map((a) => `
@@ -98,6 +101,7 @@
         <td class="form-row">
           <button class="btn" onclick="viewHistory(${a.patient_id}, '${esc(a.patient_name)}')">History</button>
           <button class="btn primary" onclick="openClinical(${a.id}, '${esc(a.patient_name)}')">Rx / Complete</button>
+          <button class="btn" onclick="openRefer(${a.id}, '${esc(a.patient_name)}')">Refer</button>
           ${a.assigned_bed
             ? `<button class="btn" onclick="dischargePatient(${a.id}, '${esc(a.assigned_bed)}')">Discharge (Empty ${esc(a.assigned_bed)})</button>`
             : (a.icu_requested ? `<span class="badge warn">ICU Requested</span>` : `<button class="btn danger" onclick="requestIcu(${a.id}, '${esc(a.patient_name)}')">Shift to ICU</button>`)}
@@ -123,6 +127,7 @@
     $("#cur-checkup").innerHTML = cur
       ? `<p>${cur.token_number ? `<span class="badge ok">Token #${cur.token_number}</span> ` : ""}<strong>${esc(cur.patient_name)}</strong> (${cur.age} yrs, ${esc(cur.gender)})</p>
          <p class="muted">Concern: ${esc(cur.disease)}${cur.notes ? " | " + esc(cur.notes) : ""}</p>
+         ${cur.allergies ? `<p><span class="badge danger">Allergy Alert: ${esc(cur.allergies)}</span></p>` : ""}
          ${cur.vitals ? `<p class="muted"><strong>Vitals:</strong> ${esc(cur.vitals)}</p>` : ""}
          <div class="form-row">
            <button class="btn primary" onclick="openClinical(${cur.id}, '${esc(cur.patient_name)}')">Add Rx / Notes</button>
@@ -187,11 +192,14 @@
         <button type="button" class="btn" onclick="applyRxPreset('Upper Respiratory Tract Infection', 'Azithromycin 500mg OD x 3 days, Cetirizine 10mg HS', '')">Cough / Cold</button>
         <button type="button" class="btn" onclick="applyRxPreset('Hypertension Follow-up', 'Amlodipine 5mg OD, Low-salt diet, Monitor BP daily', 'Lipid Profile')">BP Follow-up</button>
       </div>
+      ${cur.allergies ? `<div class="badge danger" style="margin-bottom:8px;">Allergy Alert: ${esc(cur.allergies)}</div>` : ""}
       <form id="clin-form" class="modal-form">
         <input id="cl-diag" value="${esc(cur.diagnosis || "")}" placeholder="Diagnosis (e.g. Viral Fever)" required />
         <textarea id="cl-rx" rows="3" placeholder="Prescription (medicines, dosage, duration)" required>${esc(cur.prescription || "")}</textarea>
         <input id="cl-lab" value="${esc(cur.lab_test || "")}" placeholder="Lab Test Request (optional, e.g. CBC Blood Test)" />
         <input id="cl-res" value="${esc(cur.lab_result || "")}" placeholder="Lab Result / Outcome (optional, e.g. Normal / Hb 13.5)" />
+        <label class="muted" style="font-size:12px;">Recommended Follow-Up Date (optional)</label>
+        <input id="cl-followup" type="date" value="${cur.follow_up_date || ""}" />
         <button type="submit" class="btn success">Save &amp; Mark Completed</button>
       </form>
     `);
@@ -204,6 +212,7 @@
           prescription: $("#cl-rx").value,
           lab_test: $("#cl-lab").value,
           lab_result: $("#cl-res").value,
+          follow_up_date: $("#cl-followup").value || null,
         }),
       });
       $("#modal-overlay").classList.add("hidden");
@@ -243,6 +252,27 @@
     openModal(`History — ${name}`, `<div class="dsa-visual">${html}</div>`);
   };
 
+  window.openRefer = (aid, pname) => {
+    openModal(`Refer Patient to Specialist — ${pname}`, `
+      <form id="ref-form" class="modal-form">
+        <input id="ref-spec" placeholder="Target Specialization (e.g. Cardiologist)" required />
+        <input id="ref-reason" placeholder="Reason for referral" required />
+        <button type="submit" class="btn primary">Send Referral to Receptionist</button>
+      </form>
+    `);
+    $("#ref-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/doctor/appointments/${aid}/refer`, {
+        method: "POST",
+        body: JSON.stringify({ target_specialization: $("#ref-spec").value, reason: $("#ref-reason").value }),
+      });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Patient referred back to Receptionist for specialist routing");
+      loadDoctorPortal();
+    };
+  };
+
+  $("#doc-search").oninput = renderDocAppts;
   $("#doc-filter").onchange = renderDocAppts;
   $("#doc-avail-btn").onclick = async () => {
     if (!myDocId) return;

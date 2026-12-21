@@ -269,6 +269,11 @@ def init_db():
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS icu_requested BOOLEAN DEFAULT FALSE;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS icu_reason TEXT;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS icu_requested_at TIMESTAMP;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS receipt_no VARCHAR(32);
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS paid_at TIMESTAMP;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS follow_up_date DATE;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS feedback_rating INT;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS feedback_comment TEXT;
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -971,14 +976,26 @@ def discharge_patient_appointment(aid):
             return jsonify({"error": "Appointment not found"}), 404
         if session["user"]["role"] == "Doctor" and appt["doctor_id"] != session["user"].get("doctor_id"):
             return jsonify({"error": "Not your appointment"}), 403
-        cur.execute("UPDATE beds SET patient_id = NULL, status = 'Available' WHERE patient_id = %s RETURNING bed_number, ward", (appt["patient_id"],))
+        cur.execute("UPDATE beds SET patient_id = NULL, status = 'Cleaning' WHERE patient_id = %s RETURNING bed_number, ward", (appt["patient_id"],))
         released = cur.fetchall()
         cur.execute("UPDATE appointments SET status = 'Completed', icu_requested = FALSE WHERE id = %s", (aid,))
         record_daily_treatment_log(cur, aid)
         cur.execute("UPDATE daily_treatment_logs SET discharged = TRUE, discharged_at = NOW() WHERE appointment_id = %s", (aid,))
         bed_str = ", ".join(r["bed_number"] for r in released) if released else "none"
-        log_audit(cur, session["user"]["username"], f"Discharged patient #{appt['patient_id']} (appt #{aid}), emptied bed(s): {bed_str}")
+        log_audit(cur, session["user"]["username"], f"Discharged patient #{appt['patient_id']} (appt #{aid}), bed(s) marked Cleaning: {bed_str}")
     return jsonify({"ok": True, "discharged": True, "released": released})
+
+
+@app.route("/api/admin/beds/<int:bid>/ready", methods=["PATCH"])
+@login_required(roles=["Admin", "Receptionist"])
+def mark_bed_ready(bid):
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("UPDATE beds SET status = 'Available', patient_id = NULL WHERE id = %s RETURNING *", (bid,))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Bed not found"}), 404
+        log_audit(cur, session["user"]["username"], f"Marked bed {row['bed_number']} Available (sanitized)")
+    return jsonify(row)
 
 
 @app.route("/api/admin/beds/<int:bid>", methods=["PATCH", "DELETE"])
@@ -1026,11 +1043,37 @@ def get_audit_logs():
 @login_required(roles=["Admin"])
 def get_daily_logs():
     target_date = request.args.get("date", "").strip()
+    from_date = request.args.get("from_date", "").strip()
+    to_date = request.args.get("to_date", "").strip()
+    doctor_q = request.args.get("doctor", "").strip()
+    clauses = []
+    params = []
+    if from_date and to_date:
+        clauses.append("l.visit_date BETWEEN %s AND %s")
+        params.extend([from_date, to_date])
+    elif target_date:
+        clauses.append("l.visit_date = %s")
+        params.append(target_date)
+    else:
+        clauses.append("l.visit_date = CURRENT_DATE")
+    if doctor_q:
+        clauses.append("l.doctor_name ILIKE %s")
+        params.append(f"%{doctor_q}%")
+    where_sql = " AND ".join(clauses)
     with db_cursor() as (conn, cur):
-        if target_date:
-            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time, to_char(discharged_at, 'HH24:MI') AS discharged_time FROM daily_treatment_logs WHERE visit_date = %s ORDER BY completed_at DESC", (target_date,))
-        else:
-            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time, to_char(discharged_at, 'HH24:MI') AS discharged_time FROM daily_treatment_logs WHERE visit_date = CURRENT_DATE ORDER BY completed_at DESC")
+        cur.execute(
+            f"""
+            SELECT l.*, l.visit_date::text AS visit_date,
+                   to_char(l.completed_at, 'HH24:MI') AS completed_time,
+                   to_char(l.discharged_at, 'HH24:MI') AS discharged_time,
+                   a.feedback_rating, a.feedback_comment
+            FROM daily_treatment_logs l
+            LEFT JOIN appointments a ON a.id = l.appointment_id
+            WHERE {where_sql}
+            ORDER BY l.completed_at DESC
+            """,
+            tuple(params),
+        )
         rows = cur.fetchall()
     return jsonify(rows)
 
@@ -1134,23 +1177,34 @@ def decide_leave(lid):
 @login_required(roles=["Admin"])
 def export_daily_logs():
     target_date = request.args.get("date", "").strip()
+    from_date = request.args.get("from_date", "").strip()
+    to_date = request.args.get("to_date", "").strip()
+    doctor_q = request.args.get("doctor", "").strip()
+    clauses = []
+    params = []
+    if from_date and to_date:
+        clauses.append("visit_date BETWEEN %s AND %s")
+        params.extend([from_date, to_date])
+    elif target_date:
+        clauses.append("visit_date = %s")
+        params.append(target_date)
+    else:
+        clauses.append("visit_date = CURRENT_DATE")
+    if doctor_q:
+        clauses.append("doctor_name ILIKE %s")
+        params.append(f"%{doctor_q}%")
+    where_sql = " AND ".join(clauses)
     with db_cursor() as (conn, cur):
-        if target_date:
-            cur.execute("""
-                SELECT visit_date::text, to_char(completed_at, 'HH24:MI') AS completed_time,
-                       patient_name, patient_age, patient_gender, patient_phone, patient_disease,
-                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result,
-                       fee, paid, discharged, to_char(discharged_at, 'HH24:MI') AS discharged_time
-                FROM daily_treatment_logs WHERE visit_date = %s ORDER BY completed_at DESC
-            """, (target_date,))
-        else:
-            cur.execute("""
-                SELECT visit_date::text, to_char(completed_at, 'HH24:MI') AS completed_time,
-                       patient_name, patient_age, patient_gender, patient_phone, patient_disease,
-                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result,
-                       fee, paid, discharged, to_char(discharged_at, 'HH24:MI') AS discharged_time
-                FROM daily_treatment_logs WHERE visit_date = CURRENT_DATE ORDER BY completed_at DESC
-            """)
+        cur.execute(
+            f"""
+            SELECT visit_date::text, to_char(completed_at, 'HH24:MI') AS completed_time,
+                   patient_name, patient_age, patient_gender, patient_phone, patient_disease,
+                   doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result,
+                   fee, paid, discharged, to_char(discharged_at, 'HH24:MI') AS discharged_time
+            FROM daily_treatment_logs WHERE {where_sql} ORDER BY completed_at DESC
+            """,
+            tuple(params),
+        )
         rows = cur.fetchall()
     buf = io.StringIO()
     if rows:
@@ -1424,6 +1478,23 @@ def route_appointment(aid):
         )
         row = cur.fetchone()
         log_audit(cur, session["user"]["username"], f"Approved & routed appointment #{aid} (Token #{token_num}) to doctor #{doc_id}")
+        try:
+            cur.execute("SELECT u.email, d.name AS doc_name FROM appointments a LEFT JOIN users u ON u.patient_id = a.patient_id LEFT JOIN doctors d ON d.id = %s WHERE a.id = %s", (doc_id, aid))
+            info = cur.fetchone()
+            if info and info.get("email") and get_resend_key():
+                requests.post(
+                    "https://api.resend.com/emails",
+                    headers={"Authorization": f"Bearer {get_resend_key()}", "Content-Type": "application/json"},
+                    json={
+                        "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
+                        "to": [info["email"]],
+                        "subject": f"MediCore HMS — Appointment Approved (Token #{token_num})",
+                        "html": f"<p>Your appointment on <strong>{existing['appointment_date']}</strong> has been approved.</p><p><strong>Token Number:</strong> #{token_num}<br/><strong>Assigned Doctor:</strong> {info['doc_name']}</p>",
+                    },
+                    timeout=5,
+                )
+        except Exception:
+            pass
     return jsonify(row)
 
 
@@ -1460,11 +1531,12 @@ def pay_appointment(aid):
     c_fee = parse_fee(d.get("consultation_fee"), 50.0)
     l_fee = parse_fee(d.get("lab_fee"), 0.0)
     total = round(c_fee + l_fee, 2)
+    receipt_no = f"RCP-{datetime.utcnow().strftime('%Y%m%d')}-{aid:04d}"
     conn = get_db()
     cur = conn.cursor()
     cur.execute(
-        "UPDATE appointments SET paid = TRUE, consultation_fee = %s, lab_fee = %s, fee = %s WHERE id = %s RETURNING *",
-        (c_fee, l_fee, total, aid),
+        "UPDATE appointments SET paid = TRUE, consultation_fee = %s, lab_fee = %s, fee = %s, receipt_no = COALESCE(receipt_no, %s), paid_at = COALESCE(paid_at, NOW()) WHERE id = %s RETURNING *",
+        (c_fee, l_fee, total, receipt_no, aid),
     )
     row = cur.fetchone()
     log_audit(cur, session["user"]["username"], f"Marked appointment #{aid} paid (${total:.2f})")
@@ -1508,6 +1580,7 @@ def doctor_me():
     doc = cur.fetchone()
     cur.execute("""
         SELECT a.*, p.name AS patient_name, p.age, p.gender, p.disease, p.phone,
+               p.allergies, p.blood_group,
                b.bed_number AS assigned_bed, b.ward AS assigned_ward
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
@@ -1578,10 +1651,10 @@ def save_clinical_notes(aid):
     cur = conn.cursor()
     cur.execute("""
         UPDATE appointments
-        SET diagnosis = %s, prescription = %s, lab_test = %s, lab_result = %s, status = 'Completed'
+        SET diagnosis = %s, prescription = %s, lab_test = %s, lab_result = %s, follow_up_date = %s, status = 'Completed'
         WHERE id = %s AND doctor_id = %s
         RETURNING *
-    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), aid, session["user"].get("doctor_id")))
+    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), d.get("follow_up_date") or None, aid, session["user"].get("doctor_id")))
     row = cur.fetchone()
     if row:
         record_daily_treatment_log(cur, aid)
@@ -1589,6 +1662,80 @@ def save_clinical_notes(aid):
     cur.close()
     conn.close()
     return jsonify(row)
+
+
+@app.route("/api/doctor/appointments/<int:aid>/refer", methods=["POST"])
+@login_required(roles=["Doctor"])
+def refer_appointment(aid):
+    d = request.get_json(force=True)
+    target_spec = (d.get("target_specialization") or "").strip()
+    reason = (d.get("reason") or "").strip()
+    if not target_spec:
+        return jsonify({"error": "Target specialization is required"}), 400
+    did = session["user"].get("doctor_id")
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("SELECT id, notes FROM appointments WHERE id = %s AND doctor_id = %s", (aid, did))
+        cur_appt = cur.fetchone()
+        if not cur_appt:
+            return jsonify({"error": "Appointment not found"}), 404
+        ref_note = f"[Referred to {target_spec}{': ' + reason if reason else ''}]"
+        new_notes = f"{cur_appt.get('notes') or ''} {ref_note}".strip()
+        cur.execute(
+            "UPDATE appointments SET doctor_id = NULL, status = 'Pending Routing', notes = %s WHERE id = %s RETURNING *",
+            (new_notes, aid),
+        )
+        row = cur.fetchone()
+        log_audit(cur, session["user"]["username"], f"Referred appointment #{aid} to {target_spec}")
+    return jsonify(row)
+
+
+@app.route("/api/patient/appointments/<int:aid>/feedback", methods=["POST"])
+@login_required(roles=["Patient"])
+def submit_patient_feedback(aid):
+    pid = session["user"].get("patient_id")
+    d = request.get_json(force=True)
+    rating = int(d.get("rating") or 0)
+    comment = (d.get("comment") or "").strip()
+    if rating < 1 or rating > 5:
+        return jsonify({"error": "Rating must be between 1 and 5"}), 400
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            "UPDATE appointments SET feedback_rating = %s, feedback_comment = %s WHERE id = %s AND patient_id = %s AND status = 'Completed' RETURNING id, feedback_rating, feedback_comment",
+            (rating, comment, aid, pid),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Completed appointment not found"}), 404
+    return jsonify(row)
+
+
+@app.route("/queue-display")
+def queue_display_page():
+    return render_template("queue_display.html")
+
+
+@app.route("/api/queue-display")
+def queue_display_api():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT a.token_number, a.status, p.name AS patient_name,
+                   COALESCE(d.name, 'Unassigned') AS doctor_name,
+                   COALESCE(d.specialization, '') AS specialization
+            FROM appointments a
+            JOIN patients p ON a.patient_id = p.id
+            LEFT JOIN doctors d ON a.doctor_id = d.id
+            WHERE a.appointment_date = CURRENT_DATE
+              AND a.status IN ('In Checkup', 'Assigned')
+              AND a.token_number IS NOT NULL
+            ORDER BY CASE WHEN a.status = 'In Checkup' THEN 0 ELSE 1 END, a.token_number ASC
+            LIMIT 25
+            """
+        )
+        appts = cur.fetchall()
+        cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC LIMIT 10")
+        opd = cur.fetchall()
+    return jsonify({"appointments": appts, "opd": opd})
 
 
 @app.route("/api/patient/me", methods=["GET", "POST"])

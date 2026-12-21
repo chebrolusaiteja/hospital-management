@@ -8,6 +8,7 @@
 <button class="nav-btn" data-panel="patients">Patients</button>
 <button class="nav-btn" data-panel="docboard">Doctors by Department</button>
 <button class="nav-btn" data-panel="leave">Request Leave</button>
+<a href="/queue-display" target="_blank" class="nav-btn" style="text-decoration:none; display:block;">Waiting Hall Display</a>
 {% endblock %}
 
 {% block content %}
@@ -232,12 +233,13 @@
       </div>
     `).join("") || `<p class="muted">No doctors registered yet.</p>`;
 
-    const icu = await api("/api/icu/status");
-    if (icu.requests.length) {
+    const [icu, beds] = await Promise.all([api("/api/icu/status"), api("/api/admin/beds")]);
+    const cleaningBeds = (beds || []).filter((b) => b.status === "Cleaning");
+    if (icu.requests.length || cleaningBeds.length) {
       $("#rec-icu-alert").classList.remove("hidden");
       const bedOpts = icu.available_icu_beds.map((b) => `<option value="${b.id}">${esc(b.bed_number)}</option>`).join("");
       $("#rec-icu-alert").innerHTML = `
-        <div class="row-between"><strong>ICU Transfer Requests (${icu.requests.length})</strong><span class="badge ${icu.icu_free > 0 ? "ok" : "danger"}">ICU Beds Free: ${icu.icu_free} / ${icu.icu_total}</span></div>
+        <div class="row-between"><strong>ICU &amp; Bed Alerts</strong><span class="badge ${icu.icu_free > 0 ? "ok" : "danger"}">ICU Beds Free: ${icu.icu_free} / ${icu.icu_total}</span></div>
         <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
           ${icu.requests.map((r) => `
             <div class="row-between" style="flex-wrap:wrap; gap:8px;">
@@ -247,6 +249,12 @@
                   ? `<select id="ricu-bed-${r.appointment_id}">${bedOpts}</select><button class="btn danger" onclick="assignIcuRec(${r.appointment_id})">Shift to ICU</button>`
                   : `<span class="badge danger">ICU Full (0 free)</span>`}
               </span>
+            </div>
+          `).join("")}
+          ${cleaningBeds.map((b) => `
+            <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+              <span>Bed <strong>${esc(b.bed_number)}</strong> (${esc(b.ward)}) is marked <strong>Cleaning</strong> after discharge</span>
+              <button class="btn success" onclick="markBedReadyRec(${b.id})">Mark Bed Ready</button>
             </div>
           `).join("")}
         </div>`;
@@ -338,6 +346,12 @@
     if (!confirm("Cancel this appointment?")) return;
     await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
     toast("Appointment cancelled");
+    loadReceptionist();
+  };
+
+  window.markBedReadyRec = async (bid) => {
+    const res = await api(`/api/admin/beds/${bid}/ready`, { method: "PATCH" });
+    toast(`Bed ${res.bed_number} is now Available`);
     loadReceptionist();
   };
 
