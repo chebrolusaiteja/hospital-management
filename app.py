@@ -298,12 +298,40 @@ def init_db():
         CREATE TABLE IF NOT EXISTS inventory_items (
             id SERIAL PRIMARY KEY,
             name VARCHAR(120) NOT NULL,
-            category VARCHAR(64) DEFAULT 'Medicine',
+            category VARCHAR(64) DEFAULT 'Tablet',
+            purpose TEXT DEFAULT '',
+            price_inr NUMERIC(10,2) DEFAULT 0.00,
             quantity INT NOT NULL DEFAULT 0,
             min_threshold INT NOT NULL DEFAULT 10,
             unit VARCHAR(32) DEFAULT 'units',
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS purpose TEXT DEFAULT '';
+        ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS price_inr NUMERIC(10,2) DEFAULT 0.00;
+        cur.execute("SELECT COUNT(*) AS cnt FROM inventory_items")
+        if cur.fetchone()["cnt"] == 0:
+            seed_catalog = [
+                ("Paracetamol 500mg", "Tablet", "Fever and mild to moderate pain relief", 15.00, 200, "strip of 10"),
+                ("Cetirizine 10mg", "Tablet", "Allergy, sneezing, itching, and cold relief", 25.00, 150, "strip of 10"),
+                ("Pantoprazole 40mg", "Tablet", "Acidity, heartburn, and gastric ulcer protection", 60.00, 120, "strip of 10"),
+                ("Azithromycin 500mg", "Tablet", "Bacterial throat, chest, and ear infections", 110.00, 80, "strip of 5"),
+                ("Amlodipine 5mg", "Tablet", "High blood pressure and chest pain management", 45.00, 140, "strip of 10"),
+                ("Ceftriaxone 1g", "Injection", "Serious bacterial infections and inpatient care", 120.00, 40, "vial"),
+                ("Ondansetron 2mg/ml", "Injection", "Rapid relief from nausea and vomiting", 35.00, 60, "ampoule"),
+                ("Diclofenac Sodium 75mg", "Injection", "Acute severe pain and inflammation", 30.00, 50, "ampoule"),
+                ("Dextromethorphan Cough Syrup", "Syrup", "Dry cough and throat irritation relief", 95.00, 75, "100ml bottle"),
+                ("Amoxicillin Oral Suspension", "Syrup", "Pediatric bacterial infections", 85.00, 55, "60ml bottle"),
+                ("Lactulose Solution", "Syrup", "Constipation relief and liver support", 140.00, 45, "200ml bottle"),
+                ("ORS Rehydration Sachet", "Powder", "Oral rehydration for dehydration and diarrhea", 20.00, 300, "21g sachet"),
+                ("Protein Nutrition Powder", "Powder", "Post-illness recovery and nutritional support", 280.00, 35, "200g tin"),
+                ("CBC Blood Test", "Lab Test", "Complete blood count for infection and anemia screening", 350.00, 999, "test"),
+                ("Lipid Profile", "Lab Test", "Cholesterol and heart risk assessment", 600.00, 999, "test"),
+            ]
+            for s in seed_catalog:
+                cur.execute(
+                    "INSERT INTO inventory_items (name, category, purpose, price_inr, quantity, unit) VALUES (%s, %s, %s, %s, %s, %s)",
+                    s,
+                )
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -1120,16 +1148,18 @@ def admin_inventory():
             return jsonify({"error": "Item name required"}), 400
         qty = max(0, int(d.get("quantity") or 0))
         min_t = max(0, int(d.get("min_threshold") or 10))
+        price = parse_fee(d.get("price_inr"), 0.0)
+        purpose = (d.get("purpose") or "").strip()
         with db_cursor(commit=True) as (conn, cur):
             cur.execute(
-                "INSERT INTO inventory_items (name, category, quantity, min_threshold, unit) VALUES (%s, %s, %s, %s, %s) RETURNING *",
-                (name, (d.get("category") or "Medicine").strip(), qty, min_t, (d.get("unit") or "units").strip()),
+                "INSERT INTO inventory_items (name, category, purpose, price_inr, quantity, min_threshold, unit) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *",
+                (name, (d.get("category") or "Tablet").strip(), purpose, price, qty, min_t, (d.get("unit") or "units").strip()),
             )
             row = cur.fetchone()
-            log_audit(cur, session["user"]["username"], f"Added inventory item {name} ({qty} {row['unit']})")
+            log_audit(cur, session["user"]["username"], f"Added catalog item {name} (INR {price:.2f})")
         return jsonify(row), 201
     with db_cursor() as (conn, cur):
-        cur.execute("SELECT *, (quantity <= min_threshold) AS low_stock FROM inventory_items ORDER BY (quantity <= min_threshold) DESC, id DESC")
+        cur.execute("SELECT *, (quantity > 0) AS in_stock FROM inventory_items ORDER BY category ASC, name ASC, id ASC")
         rows = cur.fetchall()
     return jsonify(rows)
 
@@ -1143,15 +1173,100 @@ def admin_inventory_item(iid):
             row = cur.fetchone()
             if not row:
                 return jsonify({"error": "Item not found"}), 404
+            log_audit(cur, session["user"]["username"], f"Deleted catalog item {row['name']}")
             return jsonify({"deleted": iid})
         d = request.get_json(force=True)
         qty = max(0, int(d.get("quantity") or 0))
-        cur.execute("UPDATE inventory_items SET quantity = %s, updated_at = NOW() WHERE id = %s RETURNING *, (quantity <= min_threshold) AS low_stock", (qty, iid))
+        price = parse_fee(d.get("price_inr"), None) if d.get("price_inr") is not None else None
+        purpose = d.get("purpose")
+        cur.execute(
+            """
+            UPDATE inventory_items
+            SET quantity = %s,
+                price_inr = COALESCE(%s, price_inr),
+                purpose = COALESCE(%s, purpose),
+                updated_at = NOW()
+            WHERE id = %s RETURNING *, (quantity > 0) AS in_stock
+            """,
+            (qty, price, purpose, iid),
+        )
         row = cur.fetchone()
         if not row:
             return jsonify({"error": "Item not found"}), 404
-        log_audit(cur, session["user"]["username"], f"Updated inventory {row['name']} to {qty} {row['unit']}")
+        log_audit(cur, session["user"]["username"], f"Updated catalog {row['name']} (qty {qty})")
     return jsonify(row)
+
+
+@app.route("/api/admin/inventory/sample")
+@login_required(roles=["Admin"])
+def download_inventory_sample():
+    sample = (
+        "name,category,purpose,price_inr,quantity,unit\n"
+        "Paracetamol 500mg,Tablet,Fever and mild to moderate pain relief,15.00,200,strip of 10\n"
+        "Ceftriaxone 1g,Injection,Serious bacterial infections,120.00,40,vial\n"
+        "Dextromethorphan Cough Syrup,Syrup,Dry cough relief,95.00,75,100ml bottle\n"
+        "ORS Rehydration Sachet,Powder,Oral rehydration for dehydration,20.00,300,21g sachet\n"
+        "CBC Blood Test,Lab Test,Complete blood count screening,350.00,999,test\n"
+    )
+    return Response(sample, mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=hospital-medicines-sample.csv"})
+
+
+@app.route("/api/admin/inventory/upload", methods=["POST"])
+@login_required(roles=["Admin"])
+def upload_inventory_csv():
+    f = request.files.get("file")
+    if not f or not f.filename.lower().endswith(".csv"):
+        return jsonify({"error": "Please upload a valid .csv file"}), 400
+    replace_all = request.form.get("replace_all", "").lower() in ("true", "1", "on")
+    raw = f.read().decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw))
+    inserted, updated, deleted = 0, 0, 0
+    seen_keys = []
+    with db_cursor(commit=True) as (conn, cur):
+        for r in reader:
+            name = (r.get("name") or "").strip()
+            cat = (r.get("category") or "Tablet").strip()
+            if not name:
+                continue
+            purpose = (r.get("purpose") or "").strip()
+            price = parse_fee(r.get("price_inr"), 0.0)
+            try:
+                qty = max(0, int(float(r.get("quantity") or 0)))
+            except ValueError:
+                qty = 0
+            unit = (r.get("unit") or "units").strip()
+            seen_keys.append((name.lower(), cat.lower()))
+            cur.execute("SELECT id FROM inventory_items WHERE LOWER(name) = %s AND LOWER(category) = %s LIMIT 1", (name.lower(), cat.lower()))
+            ex = cur.fetchone()
+            if ex:
+                cur.execute(
+                    "UPDATE inventory_items SET name=%s, category=%s, purpose=%s, price_inr=%s, quantity=%s, unit=%s, updated_at=NOW() WHERE id=%s",
+                    (name, cat, purpose, price, qty, unit, ex["id"]),
+                )
+                updated += 1
+            else:
+                cur.execute(
+                    "INSERT INTO inventory_items (name, category, purpose, price_inr, quantity, unit) VALUES (%s, %s, %s, %s, %s, %s)",
+                    (name, cat, purpose, price, qty, unit),
+                )
+                inserted += 1
+        if replace_all and seen_keys:
+            cur.execute("SELECT id, name, category FROM inventory_items")
+            for ex in cur.fetchall():
+                if (ex["name"].lower(), ex["category"].lower()) not in seen_keys:
+                    cur.execute("DELETE FROM inventory_items WHERE id = %s", (ex["id"],))
+                    deleted += 1
+        log_audit(cur, session["user"]["username"], f"Bulk CSV catalog upload: {inserted} added, {updated} updated, {deleted} deleted")
+    return jsonify({"inserted": inserted, "updated": updated, "deleted": deleted})
+
+
+@app.route("/api/patient/pharmacy", methods=["GET"])
+@login_required()
+def get_pharmacy_catalog():
+    with db_cursor() as (conn, cur):
+        cur.execute("SELECT id, name, category, purpose, price_inr::float AS price_inr, quantity, unit, (quantity > 0) AS in_stock FROM inventory_items ORDER BY category ASC, name ASC")
+        rows = cur.fetchall()
+    return jsonify(rows)
 
 
 @app.route("/api/admin/daily-logs", methods=["GET"])

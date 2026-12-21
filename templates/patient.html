@@ -3,6 +3,7 @@
 
 {% block sidebar %}
 <button class="nav-btn active" data-panel="appointments">My Appointments</button>
+<button class="nav-btn" data-panel="pharmacy">Lab &amp; Pharmacy</button>
 <button class="nav-btn" data-panel="profile">My Profile &amp; Card</button>
 {% endblock %}
 
@@ -56,6 +57,31 @@
   </div>
 </section>
 
+<section id="panel-pharmacy" class="panel">
+  <div class="card">
+    <h3>My Lab &amp; Pharmacy Orders</h3>
+    <div id="pat-handoff-list"><p class="muted">Loading your lab and prescription orders...</p></div>
+  </div>
+  <div class="card">
+    <h3>Medicine Purpose Assistant</h3>
+    <p class="muted">Search any medicine name or symptom to see what it is used for, its form, and its hospital price (INR). Always follow your doctor's prescription.</p>
+    <div class="form-row" style="flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+      <input type="search" id="pharm-ask" placeholder="Ask or search medicine / symptom (e.g. Paracetamol, fever, cough)..." style="flex:1; min-width:240px;" />
+      <button type="button" class="btn" onclick="askPharm('Fever')">Fever</button>
+      <button type="button" class="btn" onclick="askPharm('Cough')">Cough</button>
+      <button type="button" class="btn" onclick="askPharm('Allergy')">Allergy</button>
+      <button type="button" class="btn" onclick="askPharm('Acidity')">Acidity</button>
+      <button type="button" class="btn" onclick="askPharm('Infection')">Infection</button>
+      <button type="button" class="btn" onclick="askPharm('Pain')">Pain</button>
+    </div>
+    <div id="pharm-assistant-out"></div>
+  </div>
+  <div class="card">
+    <h3>Hospital Medicines &amp; Lab Catalog (Separated by Form)</h3>
+    <div id="pharm-catalog"><p class="muted">Loading hospital catalog...</p></div>
+  </div>
+</section>
+
 <section id="panel-profile" class="panel">
   <div class="grid-2">
     <div class="card">
@@ -96,12 +122,82 @@
   let patientApptsCache = [];
   let patientProfileCache = null;
   let patFilter = "all";
+  let pharmCatalogCache = [];
+
+  window.askPharm = (term) => {
+    $("#pharm-ask").value = term;
+    renderPharmAssistant();
+  };
+
+  function renderPharmAssistant() {
+    const q = ($("#pharm-ask")?.value || "").trim().toLowerCase();
+    if (!q) {
+      $("#pharm-assistant-out").innerHTML = `<p class="muted">Type a medicine name or symptom above to see what it is used for.</p>`;
+      return;
+    }
+    const matches = pharmCatalogCache.filter((m) => `${m.name} ${m.category} ${m.purpose || ""}`.toLowerCase().includes(q));
+    $("#pharm-assistant-out").innerHTML = matches.length
+      ? matches.map((m) => `
+          <div class="step-item">
+            <strong>${esc(m.name)}</strong> <span class="badge">${esc(m.category)}</span> · <strong>₹${Number(m.price_inr || 0).toFixed(2)}</strong> (${esc(m.unit)})
+            ${m.in_stock ? '<span class="badge ok">Available</span>' : '<span class="badge danger">Out of Stock</span>'}
+            <br/><span class="muted"><strong>Used for:</strong> ${esc(m.purpose || "General hospital use")}</span>
+          </div>
+        `).join("")
+      : `<p class="muted">No matching hospital medicine or lab test found for "${esc(q)}".</p>`;
+  }
+
+  async function loadPharmacyCatalog() {
+    pharmCatalogCache = await api("/api/patient/pharmacy");
+    const order = ["Tablet", "Injection", "Syrup", "Powder", "Lab Test", "ICU Consumable", "Other"];
+    const groups = {};
+    for (const m of pharmCatalogCache) {
+      const k = m.category || "Other";
+      if (!groups[k]) groups[k] = [];
+      groups[k].push(m);
+    }
+    const sortedKeys = Object.keys(groups).sort((a, b) => {
+      const ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    const labelMap = { Tablet: "Tablets", Injection: "Injections", Syrup: "Syrups", Powder: "Powders", "Lab Test": "Lab Tests" };
+    $("#pharm-catalog").innerHTML = sortedKeys.map((k) => `
+      <div style="margin-bottom:18px;">
+        <h4 style="margin:0 0 8px; padding-bottom:6px; border-bottom:1px solid var(--border);">${esc(labelMap[k] || k)} (${groups[k].length})</h4>
+        <table>
+          <thead><tr><th>Name</th><th>Used For (Purpose)</th><th>Price (INR)</th><th>Unit</th><th>Status</th></tr></thead>
+          <tbody>
+            ${groups[k].map((m) => `
+              <tr>
+                <td><strong>${esc(m.name)}</strong></td>
+                <td>${esc(m.purpose || "—")}</td>
+                <td>₹${Number(m.price_inr || 0).toFixed(2)}</td>
+                <td>${esc(m.unit)}</td>
+                <td>${m.in_stock ? '<span class="badge ok">Available</span>' : '<span class="badge danger">Out of Stock</span>'}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `).join("") || `<p class="muted">No medicines listed yet.</p>`;
+    renderPharmAssistant();
+  }
 
   window.setPatFilter = (f, btn) => {
     patFilter = f;
     btn.parentElement.querySelectorAll("button").forEach((b) => b.classList.remove("primary"));
     btn.classList.add("primary");
     renderPatientAppts();
+    const orders = patientApptsCache.filter((a) => a.lab_test || a.prescription);
+    $("#pat-handoff-list").innerHTML = orders.length
+      ? orders.map((a) => `
+          <div class="step-item">
+            <strong>${a.appointment_date}</strong> · ${esc(a.doctor_name)}
+            ${a.lab_test ? `<br/><strong>Lab Test:</strong> ${esc(a.lab_test)} <span class="badge">${esc(a.lab_status || "Ordered")}</span>${a.lab_result ? ` — <em>${esc(a.lab_result)}</em>` : ""}` : ""}
+            ${a.prescription ? `<br/><strong>Prescription:</strong> ${esc(a.prescription)} <span class="badge">${esc(a.pharmacy_status || "Prescribed")}</span>` : ""}
+          </div>
+        `).join("")
+      : `<p class="muted">No lab tests or prescriptions ordered yet.</p>`;
   };
 
   function renderPatientAppts() {
@@ -208,6 +304,16 @@
       `;
     }
     renderPatientAppts();
+    const orders = patientApptsCache.filter((a) => a.lab_test || a.prescription);
+    $("#pat-handoff-list").innerHTML = orders.length
+      ? orders.map((a) => `
+          <div class="step-item">
+            <strong>${a.appointment_date}</strong> · ${esc(a.doctor_name)}
+            ${a.lab_test ? `<br/><strong>Lab Test:</strong> ${esc(a.lab_test)} <span class="badge">${esc(a.lab_status || "Ordered")}</span>${a.lab_result ? ` — <em>${esc(a.lab_result)}</em>` : ""}` : ""}
+            ${a.prescription ? `<br/><strong>Prescription:</strong> ${esc(a.prescription)} <span class="badge">${esc(a.pharmacy_status || "Prescribed")}</span>` : ""}
+          </div>
+        `).join("")
+      : `<p class="muted">No lab tests or prescriptions ordered yet.</p>`;
   }
 
   window.openFeedbackModal = (aid) => {
@@ -323,7 +429,9 @@
     `);
   };
 
+  $("#pharm-ask").oninput = renderPharmAssistant;
   loadPatientPortal();
+  loadPharmacyCatalog();
   setInterval(loadPatientPortal, 20000);
 </script>
 {% endblock %}

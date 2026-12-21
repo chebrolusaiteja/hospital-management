@@ -10,7 +10,7 @@
 <button class="nav-btn" data-panel="approvals">Staff Approvals <span id="badge-apps" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="leaves">Leave Requests <span id="badge-leaves" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="beds">Beds &amp; Wards</button>
-<button class="nav-btn" data-panel="inventory">Inventory <span id="badge-lowstock" class="badge warn">0</span></button>
+<button class="nav-btn" data-panel="inventory">Pharmacy &amp; Lab Catalog</button>
 <button class="nav-btn" data-panel="doctors">Doctors</button>
 <button class="nav-btn" data-panel="patients">Patients</button>
 <button class="nav-btn" data-panel="receptionists">Receptionists</button>
@@ -175,20 +175,35 @@
 <!-- Audit Log -->
 <section id="panel-inventory" class="panel">
   <div class="card">
-    <h3>Add Medicine or ICU Consumable</h3>
-    <form id="add-inv-form" class="form-row">
+    <div class="row-between" style="flex-wrap:wrap; gap:10px;">
+      <div>
+        <h3 style="margin:0;">Bulk Upload Medicine &amp; Lab Catalog (.csv)</h3>
+        <p class="muted" style="margin:4px 0 0;">Upload one CSV file to add new items and automatically update prices (INR), purposes, and stock. Admin only.</p>
+      </div>
+      <a href="/api/admin/inventory/sample" class="btn">Download Sample CSV</a>
+    </div>
+    <form id="upload-inv-form" class="form-row" style="margin-top:12px; flex-wrap:wrap;">
+      <input type="file" id="iv-file" accept=".csv" required />
+      <label style="display:flex; align-items:center; gap:6px; font-size:13px;"><input type="checkbox" id="iv-replace" /> Remove items not in uploaded file</label>
+      <button type="submit" class="btn primary">Upload &amp; Sync Catalog</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Add Medicine or Lab Test Manually</h3>
+    <form id="add-inv-form" class="form-row" style="flex-wrap:wrap;">
       <input type="text" id="iv-name" placeholder="Item Name (e.g. Paracetamol 500mg)" required />
-      <select id="iv-cat"><option>Medicine</option><option>ICU Consumable</option><option>Lab Supply</option></select>
-      <input type="number" id="iv-qty" placeholder="Quantity" min="0" style="width:100px;" required />
-      <input type="number" id="iv-min" placeholder="Min Alert" min="0" value="10" style="width:100px;" required />
-      <input type="text" id="iv-unit" placeholder="Unit (tabs/vials)" value="units" style="width:120px;" required />
+      <select id="iv-cat"><option>Tablet</option><option>Injection</option><option>Syrup</option><option>Powder</option><option>Lab Test</option><option>ICU Consumable</option><option>Other</option></select>
+      <input type="number" id="iv-price" placeholder="Price (INR)" min="0" step="0.01" style="width:110px;" required />
+      <input type="number" id="iv-qty" placeholder="Stock Qty" min="0" style="width:100px;" required />
+      <input type="text" id="iv-unit" placeholder="Unit (strip/vial)" value="strip of 10" style="width:120px;" required />
+      <input type="text" id="iv-purpose" placeholder="Purpose / Used for..." style="flex:1; min-width:200px;" required />
       <button type="submit" class="btn primary">Add Item</button>
     </form>
   </div>
   <div class="card">
-    <h3>Inventory &amp; Low-Stock Alerts</h3>
+    <h3>Hospital Pharmacy &amp; Lab Catalog (INR)</h3>
     <table>
-      <thead><tr><th>ID</th><th>Item</th><th>Category</th><th>Stock</th><th>Alert Level</th><th>Status</th><th>Action</th></tr></thead>
+      <thead><tr><th>ID</th><th>Name</th><th>Form</th><th>Purpose / Used For</th><th>Price (₹)</th><th>Stock</th><th>Availability</th><th>Action</th></tr></thead>
       <tbody id="inv-body"></tbody>
     </table>
   </div>
@@ -228,7 +243,6 @@
     $("#st-emergencies").textContent = d.emergency_count;
     $("#badge-apps").textContent = d.pending_apps;
     $("#badge-leaves").textContent = d.pending_leaves || 0;
-    $("#badge-lowstock").textContent = d.low_stock_count || 0;
     if (chartPatients) chartPatients.destroy();
     chartPatients = new Chart($("#chart-patients"), {
       type: "bar",
@@ -372,37 +386,61 @@
     const rows = await api("/api/admin/inventory");
     $("#inv-body").innerHTML = rows.map((i) => `
       <tr>
-        <td>${i.id}</td><td><strong>${esc(i.name)}</strong></td><td>${esc(i.category)}</td>
-        <td>${i.quantity} ${esc(i.unit)}</td><td>&le; ${i.min_threshold}</td>
-        <td>${i.low_stock ? '<span class="badge danger">Low Stock</span>' : '<span class="badge ok">In Stock</span>'}</td>
+        <td>${i.id}</td>
+        <td><strong>${esc(i.name)}</strong></td>
+        <td><span class="badge">${esc(i.category)}</span></td>
+        <td>${esc(i.purpose || "—")}</td>
+        <td>₹${Number(i.price_inr || 0).toFixed(2)}</td>
+        <td>${i.quantity} ${esc(i.unit)}</td>
+        <td>${i.in_stock ? '<span class="badge ok">Available</span>' : '<span class="badge danger">Out of Stock</span>'}</td>
         <td class="form-row">
           <button class="btn success" onclick="adjInv(${i.id}, ${i.quantity + 10})">+10</button>
           <button class="btn" onclick="adjInv(${i.id}, ${Math.max(0, i.quantity - 1)})">-1</button>
           <button class="btn danger" onclick="delInv(${i.id})">Delete</button>
         </td>
       </tr>
-    `).join("") || `<tr><td colspan="7" class="muted">No inventory items yet.</td></tr>`;
+    `).join("") || `<tr><td colspan="8" class="muted">No catalog items yet.</td></tr>`;
   }
   window.adjInv = async (id, qty) => {
     await api(`/api/admin/inventory/${id}`, { method: "PATCH", body: JSON.stringify({ quantity: qty }) });
     loadInventory();
-    loadOverview();
   };
   window.delInv = async (id) => {
     await api(`/api/admin/inventory/${id}`, { method: "DELETE" });
     loadInventory();
-    loadOverview();
+  };
+  $("#upload-inv-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const file = $("#iv-file").files[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("replace_all", $("#iv-replace").checked ? "true" : "false");
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || "";
+    const res = await fetch("/api/admin/inventory/upload", { method: "POST", headers: { "X-CSRFToken": csrf }, body: fd });
+    const data = await res.json();
+    if (!res.ok) return toast(data.error || "Upload failed", true);
+    e.target.reset();
+    toast(`Catalog synced: ${data.inserted} added, ${data.updated} updated, ${data.deleted} removed`);
+    loadInventory();
+    loadAudit();
   };
   $("#add-inv-form").onsubmit = async (e) => {
     e.preventDefault();
     await api("/api/admin/inventory", {
       method: "POST",
-      body: JSON.stringify({ name: $("#iv-name").value, category: $("#iv-cat").value, quantity: $("#iv-qty").value, min_threshold: $("#iv-min").value, unit: $("#iv-unit").value }),
+      body: JSON.stringify({
+        name: $("#iv-name").value,
+        category: $("#iv-cat").value,
+        price_inr: $("#iv-price").value,
+        quantity: $("#iv-qty").value,
+        unit: $("#iv-unit").value,
+        purpose: $("#iv-purpose").value,
+      }),
     });
     e.target.reset();
-    toast("Inventory item added");
+    toast("Catalog item added");
     loadInventory();
-    loadOverview();
   };
   $("#au-actor").oninput = loadAudit;
   $("#au-from").onchange = loadAudit;
