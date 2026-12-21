@@ -308,30 +308,6 @@ def init_db():
         );
         ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS purpose TEXT DEFAULT '';
         ALTER TABLE inventory_items ADD COLUMN IF NOT EXISTS price_inr NUMERIC(10,2) DEFAULT 0.00;
-        cur.execute("SELECT COUNT(*) AS cnt FROM inventory_items")
-        if cur.fetchone()["cnt"] == 0:
-            seed_catalog = [
-                ("Paracetamol 500mg", "Tablet", "Fever and mild to moderate pain relief", 15.00, 200, "strip of 10"),
-                ("Cetirizine 10mg", "Tablet", "Allergy, sneezing, itching, and cold relief", 25.00, 150, "strip of 10"),
-                ("Pantoprazole 40mg", "Tablet", "Acidity, heartburn, and gastric ulcer protection", 60.00, 120, "strip of 10"),
-                ("Azithromycin 500mg", "Tablet", "Bacterial throat, chest, and ear infections", 110.00, 80, "strip of 5"),
-                ("Amlodipine 5mg", "Tablet", "High blood pressure and chest pain management", 45.00, 140, "strip of 10"),
-                ("Ceftriaxone 1g", "Injection", "Serious bacterial infections and inpatient care", 120.00, 40, "vial"),
-                ("Ondansetron 2mg/ml", "Injection", "Rapid relief from nausea and vomiting", 35.00, 60, "ampoule"),
-                ("Diclofenac Sodium 75mg", "Injection", "Acute severe pain and inflammation", 30.00, 50, "ampoule"),
-                ("Dextromethorphan Cough Syrup", "Syrup", "Dry cough and throat irritation relief", 95.00, 75, "100ml bottle"),
-                ("Amoxicillin Oral Suspension", "Syrup", "Pediatric bacterial infections", 85.00, 55, "60ml bottle"),
-                ("Lactulose Solution", "Syrup", "Constipation relief and liver support", 140.00, 45, "200ml bottle"),
-                ("ORS Rehydration Sachet", "Powder", "Oral rehydration for dehydration and diarrhea", 20.00, 300, "21g sachet"),
-                ("Protein Nutrition Powder", "Powder", "Post-illness recovery and nutritional support", 280.00, 35, "200g tin"),
-                ("CBC Blood Test", "Lab Test", "Complete blood count for infection and anemia screening", 350.00, 999, "test"),
-                ("Lipid Profile", "Lab Test", "Cholesterol and heart risk assessment", 600.00, 999, "test"),
-            ]
-            for s in seed_catalog:
-                cur.execute(
-                    "INSERT INTO inventory_items (name, category, purpose, price_inr, quantity, unit) VALUES (%s, %s, %s, %s, %s, %s)",
-                    s,
-                )
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -394,6 +370,30 @@ def init_db():
             name VARCHAR(120) NOT NULL
         );
     """)
+    cur.execute("SELECT COUNT(*) AS cnt FROM inventory_items")
+    if cur.fetchone()["cnt"] == 0:
+        seed_catalog = [
+            ("Paracetamol 500mg", "Tablet", "Fever and mild to moderate pain relief", 15.00, 200, "strip of 10"),
+            ("Cetirizine 10mg", "Tablet", "Allergy, sneezing, itching, and cold relief", 25.00, 150, "strip of 10"),
+            ("Pantoprazole 40mg", "Tablet", "Acidity, heartburn, and gastric ulcer protection", 60.00, 120, "strip of 10"),
+            ("Azithromycin 500mg", "Tablet", "Bacterial throat, chest, and ear infections", 110.00, 80, "strip of 5"),
+            ("Amlodipine 5mg", "Tablet", "High blood pressure and chest pain management", 45.00, 140, "strip of 10"),
+            ("Ceftriaxone 1g", "Injection", "Serious bacterial infections and inpatient care", 120.00, 40, "vial"),
+            ("Ondansetron 2mg/ml", "Injection", "Rapid relief from nausea and vomiting", 35.00, 60, "ampoule"),
+            ("Diclofenac Sodium 75mg", "Injection", "Acute severe pain and inflammation", 30.00, 50, "ampoule"),
+            ("Dextromethorphan Cough Syrup", "Syrup", "Dry cough and throat irritation relief", 95.00, 75, "100ml bottle"),
+            ("Amoxicillin Oral Suspension", "Syrup", "Pediatric bacterial infections", 85.00, 55, "60ml bottle"),
+            ("Lactulose Solution", "Syrup", "Constipation relief and liver support", 140.00, 45, "200ml bottle"),
+            ("ORS Rehydration Sachet", "Powder", "Oral rehydration for dehydration and diarrhea", 20.00, 300, "21g sachet"),
+            ("Protein Nutrition Powder", "Powder", "Post-illness recovery and nutritional support", 280.00, 35, "200g tin"),
+            ("CBC Blood Test", "Lab Test", "Complete blood count for infection and anemia screening", 350.00, 999, "test"),
+            ("Lipid Profile", "Lab Test", "Cholesterol and heart risk assessment", 600.00, 999, "test"),
+        ]
+        for s in seed_catalog:
+            cur.execute(
+                "INSERT INTO inventory_items (name, category, purpose, price_inr, quantity, unit) VALUES (%s, %s, %s, %s, %s, %s)",
+                s,
+            )
     cur.execute("SELECT id FROM users WHERE username = 'admin123@gmail.com'")
     if not cur.fetchone():
         cur.execute("SELECT id FROM users WHERE username = 'admin'")
