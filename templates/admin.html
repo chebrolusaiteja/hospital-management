@@ -6,7 +6,6 @@
 
 {% block sidebar %}
 <button class="nav-btn active" data-panel="overview">Overview</button>
-<button class="nav-btn" data-panel="routing">Appointment Routing <span id="badge-routes" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="daily-logs">Daily Treatment Log</button>
 <button class="nav-btn" data-panel="approvals">Staff Approvals <span id="badge-apps" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="beds">Beds &amp; Wards</button>
@@ -22,7 +21,7 @@
   <div class="grid-4">
     <div class="card"><h3>Total Patients</h3><p id="st-patients" class="stat-num">0</p></div>
     <div class="card"><h3>Total Doctors</h3><p id="st-doctors" class="stat-num">0</p></div>
-    <div class="card"><h3>Pending Routing</h3><p id="st-routes" class="stat-num">0</p></div>
+    <div class="card"><h3>Pending Staff</h3><p id="st-apps" class="stat-num">0</p></div>
     <div class="card"><h3>Revenue Collected</h3><p id="st-revenue" class="stat-num">$0</p></div>
     <div class="card"><h3>Occupied Beds</h3><p id="st-beds" class="stat-num">0</p></div>
     <div class="card"><h3>Active Emergencies</h3><p id="st-emergencies" class="stat-num">0</p></div>
@@ -38,20 +37,6 @@
     <div class="card"><h3>Patients Per Day</h3><canvas id="chart-patients"></canvas></div>
     <div class="card"><h3>Common Diseases</h3><canvas id="chart-diseases"></canvas></div>
     <div class="card"><h3>Billing Status (Paid vs. Unpaid)</h3><canvas id="chart-billing"></canvas></div>
-  </div>
-</section>
-
-<!-- Appointment Routing -->
-<section id="panel-routing" class="panel">
-  <div class="card">
-    <div class="row-between">
-      <h3>Route Patient Appointments to Doctors</h3>
-      <input type="search" id="a-search" placeholder="Search patient, doctor, disease..." />
-    </div>
-    <table>
-      <thead><tr><th>ID</th><th>Patient</th><th>Disease</th><th>Notes</th><th>Date</th><th>Doctor</th><th>Billing</th><th>Status</th><th>Reroute / Pay</th></tr></thead>
-      <tbody id="appts-body"></tbody>
-    </table>
   </div>
 </section>
 
@@ -187,11 +172,10 @@
     const d = await api("/api/dashboard");
     $("#st-patients").textContent = d.patients_count;
     $("#st-doctors").textContent = d.doctors_count;
-    $("#st-routes").textContent = d.pending_routes;
+    $("#st-apps").textContent = d.pending_apps;
     $("#st-revenue").textContent = `$${Number(d.total_revenue || 0).toFixed(2)}`;
     $("#st-beds").textContent = d.occupied_beds;
     $("#st-emergencies").textContent = d.emergency_count;
-    $("#badge-routes").textContent = d.pending_routes;
     $("#badge-apps").textContent = d.pending_apps;
     if (chartPatients) chartPatients.destroy();
     chartPatients = new Chart($("#chart-patients"), {
@@ -226,26 +210,6 @@
         </td>
       </tr>
     `).join("");
-  }
-
-  async function loadAppts() {
-    const q = encodeURIComponent($("#a-search").value);
-    const appts = await api(`/api/appointments?q=${q}`);
-    const docOpts = doctorsCache.map((d) => `<option value="${d.id}" ${d.available ? "" : "disabled"}>${esc(d.name)} (${esc(d.specialization)})${d.available ? "" : " [Unavailable]"}</option>`).join("");
-    $("#appts-body").innerHTML = appts.map((a) => `
-      <tr>
-        <td>${a.id}</td><td>${esc(a.patient_name)}</td><td>${esc(a.disease)}</td><td>${esc(a.notes || "")}</td>
-        <td>${a.appointment_date}</td><td>${esc(a.doctor_name)}</td>
-        <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
-        <td>${statusBadge(a.status)}</td>
-        <td class="form-row">
-          <select id="rt-${a.id}" aria-label="Assign doctor for appointment ${a.id}">${docOpts}</select>
-          <button class="btn primary" onclick="routeAppt(${a.id})">Assign</button>
-          ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadAll)">Pay</button>` : ""}
-          ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptAdmin(${a.id})">Cancel</button>` : ""}
-        </td>
-      </tr>
-    `).join("") || `<tr><td colspan="9" class="muted">No appointments yet.</td></tr>`;
   }
 
   async function loadApps() {
@@ -382,16 +346,6 @@
     } catch (err) { toast(err.message, true); }
   };
   window.cancelApptAdmin = async (id) => {
-    if (!confirm("Cancel this appointment?")) return;
-    await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
-    toast("Appointment cancelled");
-    loadAll();
-  };
-  window.routeAppt = async (id) => {
-    await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rt-${id}`).value }) });
-    toast("Appointment routed to doctor");
-    loadAll();
-  };
   window.viewHistory = async (pid, name) => {
     const rows = await api(`/api/patients/${pid}/history`);
     const html = rows.length
@@ -473,12 +427,11 @@
   };
 
   $("#d-search").oninput = loadDoctors;
-  $("#a-search").oninput = loadAppts;
   $("#p-search").oninput = loadPatients;
 
   async function loadAll() {
     await Promise.all([loadDoctors(), loadPatients()]);
-    await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadDailyLogs(), loadReceptionists()]);
+    await Promise.all([loadOverview(), loadApps(), loadBeds(), loadAudit(), loadDailyLogs(), loadReceptionists()]);
   }
   loadAll();
 </script>

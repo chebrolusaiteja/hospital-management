@@ -62,9 +62,9 @@
     </form>
   </div>
   <div class="card">
-    <h3>Route Appointments &amp; Collect Payment</h3>
+    <h3>Approve, Assign Token &amp; Route Appointments</h3>
     <table>
-      <thead><tr><th>ID</th><th>Patient</th><th>Doctor</th><th>Date</th><th>Status</th><th>Billing</th><th>Route / Pay</th></tr></thead>
+      <thead><tr><th>ID</th><th>Token</th><th>Patient &amp; Details</th><th>Doctor</th><th>Date</th><th>Status</th><th>Billing</th><th>Route / Pay</th></tr></thead>
       <tbody id="rec-appts-body"></tbody>
     </table>
   </div>
@@ -108,12 +108,18 @@
     const appts = await api("/api/appointments");
     $("#rec-appts-body").innerHTML = appts.map((a) => `
       <tr>
-        <td>${a.id}</td><td>${esc(a.patient_name)}</td><td>${esc(a.doctor_name)}</td><td>${a.appointment_date}</td>
+        <td>${a.id}</td>
+        <td>${a.token_number ? `<span class="badge ok">#${a.token_number}</span>` : `<span class="badge warn">Pending</span>`}</td>
+        <td>
+          <strong>${esc(a.patient_name)}</strong> (${a.patient_age || "—"} yrs, ${esc(a.patient_gender || "—")})
+          <br/><span class="muted">${esc(a.disease || "")}${a.notes ? " · " + esc(a.notes) : ""}${a.patient_phone ? " · " + esc(a.patient_phone) : ""}</span>
+        </td>
+        <td>${esc(a.doctor_name)}</td><td>${a.appointment_date}</td>
         <td>${statusBadge(a.status)}</td>
         <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
         <td class="form-row">
           <select id="rd-${a.id}" aria-label="Route doctor for appointment ${a.id}">${docOpts}</select>
-          <button class="btn primary" onclick="routeAppt(${a.id})">Route</button>
+          <button class="btn primary" onclick="routeAppt(${a.id})">${a.token_number ? "Reassign" : "Approve & Route"}</button>
           ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
           ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptRec(${a.id})">Cancel</button>` : ""}
         </td>
@@ -169,8 +175,8 @@
   };
 
   window.routeAppt = async (id) => {
-    await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rd-${id}`).value }) });
-    toast("Appointment routed to doctor");
+    const res = await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rd-${id}`).value }) });
+    toast(`Approved and routed to doctor (Token #${res.token_number})`);
     loadReceptionist();
   };
   window.cancelApptRec = async (id) => {

@@ -37,7 +37,7 @@
   <div class="card">
     <h3>Patients Routed to You</h3>
     <table>
-      <thead><tr><th>ID</th><th>Patient</th><th>Age/Gender</th><th>Disease</th><th>Date</th><th>Notes</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Token</th><th>Patient</th><th>Age/Gender</th><th>Disease</th><th>Date</th><th>Notes</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody id="doc-appts-body"></tbody>
     </table>
   </div>
@@ -66,7 +66,7 @@
     });
     $("#doc-appts-body").innerHTML = rows.map((a) => `
       <tr>
-        <td>${a.id}</td>
+        <td>${a.token_number ? `<span class="badge ok">#${a.token_number}</span>` : `#${a.id}`}</td>
         <td>${esc(a.patient_name)}</td>
         <td>${a.age} / ${esc(a.gender)}</td>
         <td>${esc(a.disease)}</td>
@@ -94,7 +94,7 @@
     const cur = data.current_appt;
     const nxt = data.next_waiting;
     $("#cur-checkup").innerHTML = cur
-      ? `<p><strong>${esc(cur.patient_name)}</strong> (${cur.age} yrs, ${esc(cur.gender)})</p>
+      ? `<p>${cur.token_number ? `<span class="badge ok">Token #${cur.token_number}</span> ` : ""}<strong>${esc(cur.patient_name)}</strong> (${cur.age} yrs, ${esc(cur.gender)})</p>
          <p class="muted">Concern: ${esc(cur.disease)}${cur.notes ? " | " + esc(cur.notes) : ""}</p>
          <div class="form-row">
            <button class="btn primary" onclick="openClinical(${cur.id}, '${esc(cur.patient_name)}')">Add Rx / Notes</button>
@@ -102,7 +102,7 @@
          </div>`
       : `<p class="muted">No active checkup right now.</p>`;
     $("#nxt-waiting").innerHTML = nxt
-      ? `<p><strong>${esc(nxt.patient_name)}</strong> (${nxt.age} yrs, ${esc(nxt.gender)})</p>
+      ? `<p>${nxt.token_number ? `<span class="badge">Token #${nxt.token_number}</span> ` : ""}<strong>${esc(nxt.patient_name)}</strong> (${nxt.age} yrs, ${esc(nxt.gender)})</p>
          <p class="muted">Concern: ${esc(nxt.disease)} | Date: ${nxt.appointment_date}</p>`
       : `<p class="muted">No other patients waiting in line.</p>`;
     renderDocAppts();

@@ -246,7 +246,9 @@ def init_db():
             consultation_fee NUMERIC(10,2) DEFAULT 50.00,
             lab_fee NUMERIC(10,2) DEFAULT 0.00,
             fee NUMERIC(10,2) DEFAULT 50.00,
-            paid BOOLEAN DEFAULT FALSE
+            paid BOOLEAN DEFAULT FALSE,
+            token_number INT,
+            approved_at TIMESTAMP
         );
         ALTER TABLE appointments ALTER COLUMN doctor_id DROP NOT NULL;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS diagnosis TEXT;
@@ -257,6 +259,8 @@ def init_db():
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_fee NUMERIC(10,2) DEFAULT 0.00;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS fee NUMERIC(10,2) DEFAULT 50.00;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS paid BOOLEAN DEFAULT FALSE;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS token_number INT;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP;
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -1043,6 +1047,15 @@ def toggle_doctor_availability(did):
     return jsonify(row)
 
 
+def next_token_for_date(cur, appt_date):
+    cur.execute("LOCK TABLE appointments IN SHARE ROW EXCLUSIVE MODE")
+    cur.execute(
+        "SELECT COALESCE(MAX(token_number), 0) + 1 AS nxt FROM appointments WHERE appointment_date = %s",
+        (appt_date,),
+    )
+    return cur.fetchone()["nxt"]
+
+
 @app.route("/api/appointments", methods=["GET", "POST"])
 @login_required(roles=["Admin", "Receptionist"])
 def appointments():
@@ -1052,9 +1065,11 @@ def appointments():
         d = request.get_json(force=True)
         doc_id = int(d["doctor_id"]) if d.get("doctor_id") else None
         status = "Assigned" if doc_id else "Pending Routing"
+        appt_date = d.get("appointment_date") or datetime.utcnow().strftime("%Y-%m-%d")
+        token_num = next_token_for_date(cur, appt_date) if doc_id else None
         cur.execute(
-            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee) VALUES (%s, %s, %s, %s, %s, %s) RETURNING *",
-            (int(d["patient_id"]), doc_id, d.get("appointment_date"), status, d.get("notes", ""), parse_fee(d.get("fee"), 50.0)),
+            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee, token_number, approved_at) VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s IS NOT NULL THEN NOW() ELSE NULL END) RETURNING *",
+            (int(d["patient_id"]), doc_id, appt_date, status, d.get("notes", ""), parse_fee(d.get("fee"), 50.0), token_num, token_num),
         )
         row = cur.fetchone()
         conn.commit()
@@ -1067,7 +1082,8 @@ def appointments():
     limit = min(int(request.args.get("limit", 200)), 500)
     offset = max(int(request.args.get("offset", 0)), 0)
     sql = """
-        SELECT a.*, p.name AS patient_name, p.disease, COALESCE(d.name, 'Unassigned') AS doctor_name
+        SELECT a.*, p.name AS patient_name, p.age AS patient_age, p.gender AS patient_gender,
+               p.phone AS patient_phone, p.disease, COALESCE(d.name, 'Unassigned') AS doctor_name
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
         LEFT JOIN doctors d ON a.doctor_id = d.id
@@ -1075,7 +1091,7 @@ def appointments():
     """
     if today_only:
         sql += " AND a.appointment_date = CURRENT_DATE"
-    sql += " ORDER BY CASE WHEN a.status = 'Pending Routing' THEN 0 ELSE 1 END, a.appointment_date DESC, a.id DESC LIMIT %s OFFSET %s"
+    sql += " ORDER BY CASE WHEN a.status = 'Pending Routing' THEN 0 ELSE 1 END, CASE WHEN a.status = 'Pending Routing' THEN a.id ELSE NULL END ASC, a.appointment_date DESC, a.token_number ASC NULLS LAST, a.id DESC LIMIT %s OFFSET %s"
     cur.execute(sql, (q, q, q, limit, offset))
     rows = cur.fetchall()
     cur.close()
@@ -1084,18 +1100,24 @@ def appointments():
 
 
 @app.route("/api/appointments/<int:aid>/route", methods=["PATCH"])
-@login_required(roles=["Admin", "Receptionist"])
+@login_required(roles=["Receptionist"])
 def route_appointment(aid):
     d = request.get_json(force=True)
     doc_id = int(d["doctor_id"])
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("UPDATE appointments SET doctor_id = %s, status = 'Assigned' WHERE id = %s RETURNING *", (doc_id, aid))
-    row = cur.fetchone()
-    log_audit(cur, session["user"]["username"], f"Routed appointment #{aid} to doctor #{doc_id}")
-    conn.commit()
-    cur.close()
-    conn.close()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("SELECT id, appointment_date, token_number FROM appointments WHERE id = %s", (aid,))
+        existing = cur.fetchone()
+        if not existing:
+            return jsonify({"error": "Appointment not found"}), 404
+        token_num = existing["token_number"]
+        if token_num is None:
+            token_num = next_token_for_date(cur, existing["appointment_date"])
+        cur.execute(
+            "UPDATE appointments SET doctor_id = %s, status = 'Assigned', token_number = %s, approved_at = COALESCE(approved_at, NOW()) WHERE id = %s RETURNING *",
+            (doc_id, token_num, aid),
+        )
+        row = cur.fetchone()
+        log_audit(cur, session["user"]["username"], f"Approved & routed appointment #{aid} (Token #{token_num}) to doctor #{doc_id}")
     return jsonify(row)
 
 
@@ -1158,7 +1180,7 @@ def doctor_me():
         JOIN patients p ON a.patient_id = p.id
         WHERE a.doctor_id = %s
         ORDER BY CASE WHEN a.status = 'In Checkup' THEN 0 WHEN a.status = 'Assigned' THEN 1 ELSE 2 END,
-                 a.appointment_date ASC, a.id ASC
+                 a.appointment_date ASC, a.token_number ASC NULLS LAST, a.id ASC
     """, (did,))
     appts = cur.fetchall()
     cur.close()
@@ -1194,7 +1216,7 @@ def complete_and_call_next(aid):
             SELECT a.id, p.name AS patient_name
             FROM appointments a JOIN patients p ON a.patient_id = p.id
             WHERE a.doctor_id = %s AND a.status = 'Assigned'
-            ORDER BY a.appointment_date ASC, a.id ASC
+            ORDER BY a.appointment_date ASC, a.token_number ASC NULLS LAST, a.id ASC
             LIMIT 1
         """, (did,))
         nxt = cur.fetchone()
@@ -1243,6 +1265,23 @@ def patient_me():
     cur = conn.cursor()
     if request.method == "POST":
         d = request.get_json(force=True)
+        cur.execute("SELECT * FROM patients WHERE id = %s", (pid,))
+        cur_pat = cur.fetchone()
+        if cur_pat:
+            new_name = (d.get("name") or cur_pat["name"]).strip()
+            new_age = parse_age(d["age"]) if d.get("age") not in (None, "") else cur_pat["age"]
+            new_gender = d.get("gender") or cur_pat["gender"]
+            new_phone = d.get("phone") if d.get("phone") is not None else (cur_pat.get("phone") or "")
+            new_blood = d.get("blood_group") if d.get("blood_group") is not None else (cur_pat.get("blood_group") or "")
+            new_allergies = d.get("allergies") if d.get("allergies") is not None else (cur_pat.get("allergies") or "")
+            new_disease = (d.get("disease") or cur_pat["disease"] or d.get("notes") or "General Consultation").strip()
+            cur.execute(
+                "UPDATE patients SET name=%s, age=%s, gender=%s, phone=%s, blood_group=%s, allergies=%s, disease=%s WHERE id=%s",
+                (new_name, new_age, new_gender, new_phone, new_blood, new_allergies, new_disease, pid),
+            )
+            cur.execute("UPDATE users SET full_name=%s, phone=%s WHERE patient_id=%s", (new_name, new_phone, pid))
+            session["user"]["full_name"] = new_name
+            session.modified = True
         cur.execute(
             "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes) VALUES (%s, NULL, %s, 'Pending Routing', %s) RETURNING *",
             (pid, d.get("appointment_date"), d.get("notes", "")),
@@ -1256,13 +1295,28 @@ def patient_me():
     cur.execute("SELECT * FROM patients WHERE id = %s", (pid,))
     patient = cur.fetchone()
     cur.execute("""
-        SELECT a.*, COALESCE(d.name, 'Awaiting Admin Routing') AS doctor_name, COALESCE(d.specialization, '—') AS specialization
+        SELECT a.*, COALESCE(d.name, 'Awaiting Receptionist Approval') AS doctor_name, COALESCE(d.specialization, '—') AS specialization
         FROM appointments a
         LEFT JOIN doctors d ON a.doctor_id = d.id
         WHERE a.patient_id = %s
         ORDER BY a.appointment_date DESC, a.id DESC
     """, (pid,))
     appts = cur.fetchall()
+    for a in appts:
+        if a.get("token_number") is not None and a["status"] in ("Assigned", "In Checkup"):
+            cur.execute(
+                """
+                SELECT COUNT(*) AS cnt FROM appointments
+                WHERE appointment_date = %s
+                  AND status IN ('Assigned', 'In Checkup')
+                  AND token_number IS NOT NULL
+                  AND token_number < %s
+                """,
+                (a["appointment_date"], a["token_number"]),
+            )
+            a["ahead_count"] = cur.fetchone()["cnt"]
+        else:
+            a["ahead_count"] = None
     cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
     opd_rows = cur.fetchall()
     opd_pos = next(({"token": r["token"], "ahead": idx} for idx, r in enumerate(opd_rows) if patient and r["name"].lower() == patient["name"].lower()), None)

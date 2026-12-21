@@ -9,20 +9,37 @@
 {% block content %}
 <section id="panel-appointments" class="panel active">
   <div id="bed-banner" class="card hidden" style="border-left:4px solid var(--success);"></div>
+  <div id="token-banner" class="card hidden" style="border-left:4px solid var(--primary);"></div>
   <div id="opd-banner" class="card hidden" style="border-left:4px solid var(--primary);"></div>
   <div class="card">
     <h3>Request an Appointment</h3>
-    <p class="muted">Submit your preferred date and symptoms. Our Admin will route you to the right specialist.</p>
-    <form id="req-appt-form" class="form-row">
+    <p class="muted">Enter your details, preferred date, and health problem. Our Receptionist will approve your request, issue your token number, and assign a doctor.</p>
+    <form id="req-appt-form" class="form-row" style="flex-wrap:wrap; gap:10px;">
+      <input type="text" id="pa-name" placeholder="Full Name" required />
+      <input type="number" id="pa-age" placeholder="Age" min="0" max="150" style="width:90px;" required />
+      <select id="pa-gender" aria-label="Gender" required>
+        <option value="Male">Male</option>
+        <option value="Female">Female</option>
+        <option value="Other">Other</option>
+      </select>
+      <input type="text" id="pa-phone" placeholder="Phone Number" required />
+      <select id="pa-blood" aria-label="Blood Group">
+        <option value="">Blood Group (Optional)</option>
+        <option value="A+">A+</option><option value="A-">A-</option>
+        <option value="B+">B+</option><option value="B-">B-</option>
+        <option value="O+">O+</option><option value="O-">O-</option>
+        <option value="AB+">AB+</option><option value="AB-">AB-</option>
+      </select>
+      <input type="text" id="pa-allergies" placeholder="Known Allergies (or None)" />
       <input type="date" id="pa-date" required />
-      <input type="text" id="pa-notes" placeholder="Describe symptoms or reason for visit" style="flex:1; min-width:240px;" required />
+      <input type="text" id="pa-notes" placeholder="Health problem / symptoms" style="flex:1; min-width:240px;" required />
       <button type="submit" class="btn primary">Request Appointment</button>
     </form>
   </div>
   <div class="card">
     <h3>My Appointments &amp; Prescriptions</h3>
     <table>
-      <thead><tr><th>ID</th><th>Date</th><th>Assigned Doctor</th><th>Notes / Rx</th><th>Billing</th><th>Status</th><th>Action</th></tr></thead>
+      <thead><tr><th>Token</th><th>Date</th><th>Assigned Doctor</th><th>Notes / Rx</th><th>Billing</th><th>Status</th><th>Action</th></tr></thead>
       <tbody id="pa-body"></tbody>
     </table>
   </div>
@@ -68,9 +85,25 @@
       $("#opd-banner").classList.add("hidden");
     }
     if (p) {
+      $("#pa-name").value = p.name || "";
+      $("#pa-age").value = p.age ?? "";
+      $("#pa-gender").value = p.gender || "Male";
+      $("#pa-phone").value = p.phone || "";
+      $("#pa-blood").value = p.blood_group || "";
+      $("#pa-allergies").value = p.allergies || "";
       $("#pp-age").value = p.age;
       $("#pp-phone").value = p.phone || "";
       $("#pp-disease").value = p.disease;
+      const activeTok = data.appointments.find((a) => a.token_number && (a.status === "Assigned" || a.status === "In Checkup"));
+      if (activeTok) {
+        const qText = activeTok.status === "In Checkup"
+          ? "Currently in checkup with the doctor"
+          : (activeTok.ahead_count === 0 ? "You are next in line" : `${activeTok.ahead_count} patient(s) ahead of you`);
+        $("#token-banner").classList.remove("hidden");
+        $("#token-banner").innerHTML = `<strong>Appointment Token #${activeTok.token_number}</strong> (${activeTok.appointment_date}) · ${esc(activeTok.doctor_name)} · <strong>${qText}</strong>`;
+      } else {
+        $("#token-banner").classList.add("hidden");
+      }
       const latest = data.appointments[0];
       const cFee = latest ? Number(latest.consultation_fee ?? 50).toFixed(2) : "50.00";
       const lFee = latest ? Number(latest.lab_fee ?? 0).toFixed(2) : "0.00";
@@ -86,9 +119,13 @@
         <p><strong>Total Fee:</strong> $${tFee} ${latest && latest.paid ? "(Paid)" : "(Unpaid)"}</p>
       `;
     }
-    $("#pa-body").innerHTML = data.appointments.map((a) => `
+    $("#pa-body").innerHTML = data.appointments.map((a) => {
+      const tokHtml = a.token_number
+        ? `<span class="badge ok">Token #${a.token_number}</span>${a.status === "In Checkup" ? '<br/><span class="muted">In Checkup</span>' : (a.ahead_count !== null && a.ahead_count !== undefined ? `<br/><span class="muted">${a.ahead_count === 0 ? "Next up" : a.ahead_count + " ahead"}</span>` : "")}`
+        : `<span class="badge warn">Awaiting Approval</span>`;
+      return `
       <tr>
-        <td>${a.id}</td>
+        <td>${tokHtml}</td>
         <td>${a.appointment_date}</td>
         <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span></td>
         <td>
@@ -107,7 +144,8 @@
           ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn" onclick="rescheduleAppt(${a.id}, '${a.appointment_date}')">Reschedule</button><button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : "—"}
         </td>
       </tr>
-    `).join("") || `<tr><td colspan="7" class="muted">No appointments requested yet.</td></tr>`;
+    `;
+    }).join("") || `<tr><td colspan="7" class="muted">No appointments requested yet.</td></tr>`;
   }
 
   window.cancelAppt = async (id) => {
@@ -134,9 +172,22 @@
   $("#req-appt-form").onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api("/api/patient/me", { method: "POST", body: JSON.stringify({ appointment_date: $("#pa-date").value, notes: $("#pa-notes").value }) });
-      e.target.reset();
-      toast("Appointment requested! Admin will route it to a doctor.");
+      await api("/api/patient/me", {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("#pa-name").value,
+          age: $("#pa-age").value,
+          gender: $("#pa-gender").value,
+          phone: $("#pa-phone").value,
+          blood_group: $("#pa-blood").value,
+          allergies: $("#pa-allergies").value,
+          disease: $("#pa-notes").value,
+          appointment_date: $("#pa-date").value,
+          notes: $("#pa-notes").value,
+        }),
+      });
+      $("#pa-notes").value = "";
+      toast("Appointment requested! Receptionist will approve and issue your token.");
       loadPatientPortal();
     } catch (err) { toast(err.message, true); }
   };
