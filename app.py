@@ -1029,7 +1029,7 @@ def pay_appointment(aid):
 def update_appointment_status(aid):
     d = request.get_json(force=True)
     status = d.get("status")
-    if status not in ("Pending Routing", "Assigned", "Completed", "Cancelled"):
+    if status not in ("Pending Routing", "Assigned", "In Checkup", "Completed", "Cancelled"):
         return jsonify({"error": "Invalid status"}), 400
     conn = get_db()
     cur = conn.cursor()
@@ -1059,12 +1059,60 @@ def doctor_me():
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
         WHERE a.doctor_id = %s
-        ORDER BY a.appointment_date DESC, a.id DESC
+        ORDER BY CASE WHEN a.status = 'In Checkup' THEN 0 WHEN a.status = 'Assigned' THEN 1 ELSE 2 END,
+                 a.appointment_date ASC, a.id ASC
     """, (did,))
     appts = cur.fetchall()
     cur.close()
     conn.close()
-    return jsonify({"doctor": doc, "appointments": appts})
+    current_appt = next((a for a in appts if a["status"] == "In Checkup"), None) or next((a for a in appts if a["status"] == "Assigned"), None)
+    next_waiting = next((a for a in appts if a["status"] == "Assigned" and (not current_appt or a["id"] != current_appt["id"])), None)
+    return jsonify({"doctor": doc, "appointments": appts, "current_appt": current_appt, "next_waiting": next_waiting})
+
+
+@app.route("/api/doctor/appointments/<int:aid>/complete-next", methods=["POST"])
+@login_required(roles=["Doctor"])
+def complete_and_call_next(aid):
+    did = session["user"].get("doctor_id")
+    d = request.get_json(silent=True) or {}
+    with db_cursor(commit=True) as (conn, cur):
+        if any(k in d for k in ("diagnosis", "prescription", "lab_test", "lab_result")):
+            cur.execute("""
+                UPDATE appointments
+                SET diagnosis = COALESCE(NULLIF(%s, ''), diagnosis),
+                    prescription = COALESCE(NULLIF(%s, ''), prescription),
+                    lab_test = COALESCE(NULLIF(%s, ''), lab_test),
+                    lab_result = COALESCE(NULLIF(%s, ''), lab_result),
+                    status = 'Completed'
+                WHERE id = %s AND doctor_id = %s
+                RETURNING id
+            """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), aid, did))
+        else:
+            cur.execute("UPDATE appointments SET status = 'Completed' WHERE id = %s AND doctor_id = %s RETURNING id", (aid, did))
+        if not cur.fetchone():
+            return jsonify({"error": "Appointment not found"}), 404
+
+        cur.execute("""
+            SELECT a.id, p.name AS patient_name
+            FROM appointments a JOIN patients p ON a.patient_id = p.id
+            WHERE a.doctor_id = %s AND a.status = 'Assigned'
+            ORDER BY a.appointment_date ASC, a.id ASC
+            LIMIT 1
+        """, (did,))
+        nxt = cur.fetchone()
+        if nxt:
+            cur.execute("UPDATE appointments SET status = 'In Checkup' WHERE id = %s", (nxt["id"],))
+            cur.execute("LOCK TABLE opd_queue IN EXCLUSIVE MODE")
+            cur.execute("SELECT token, name FROM opd_queue ORDER BY id ASC")
+            opd_rows = cur.fetchall()
+            if opd_rows and opd_rows[0]["name"].lower() == nxt["patient_name"].lower():
+                csv_q = ",".join(f"{r['token']}:{r['name']}" for r in opd_rows)
+                res = run_c_engine("queue", ["dequeue", csv_q])
+                cur.execute("DELETE FROM opd_queue")
+                for item in res["result"]:
+                    cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
+        log_audit(cur, session["user"]["username"], f"Completed appointment #{aid}" + (f" and called #{nxt['id']} ({nxt['patient_name']})" if nxt else ""))
+    return jsonify({"completed": aid, "next": nxt})
 
 
 @app.route("/api/doctor/appointments/<int:aid>/clinical", methods=["PATCH"])

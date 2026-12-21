@@ -17,10 +17,21 @@
       <select id="doc-filter">
         <option value="all">All Appointments</option>
         <option value="today">Today</option>
-        <option value="Assigned">Assigned / Pending</option>
+        <option value="In Checkup">In Checkup</option>
+        <option value="Assigned">Assigned</option>
         <option value="Completed">Completed</option>
       </select>
       <button id="doc-avail-btn" class="btn primary">Toggle Availability</button>
+    </div>
+  </div>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Now in Checkup</h3>
+      <div id="cur-checkup"><p class="muted">No active patient.</p></div>
+    </div>
+    <div class="card">
+      <h3>Next Waiting Patient</h3>
+      <div id="nxt-waiting"><p class="muted">No patients waiting.</p></div>
     </div>
   </div>
   <div class="card">
@@ -50,7 +61,7 @@
     const todayStr = new Date().toISOString().slice(0, 10);
     const rows = allDocAppts.filter((a) => {
       if (f === "today") return a.appointment_date === todayStr;
-      if (f === "Assigned" || f === "Completed") return a.status === f;
+      if (f === "In Checkup" || f === "Assigned" || f === "Completed") return a.status === f;
       return true;
     });
     $("#doc-appts-body").innerHTML = rows.map((a) => `
@@ -80,9 +91,31 @@
       $("#doc-info").textContent = `${doc.name} • ${doc.specialization} • Status: ${doc.available ? "Available" : "Unavailable"}`;
     }
     allDocAppts = data.appointments;
+    const cur = data.current_appt;
+    const nxt = data.next_waiting;
+    $("#cur-checkup").innerHTML = cur
+      ? `<p><strong>${esc(cur.patient_name)}</strong> (${cur.age} yrs, ${esc(cur.gender)})</p>
+         <p class="muted">Concern: ${esc(cur.disease)}${cur.notes ? " | " + esc(cur.notes) : ""}</p>
+         <div class="form-row">
+           <button class="btn primary" onclick="openClinical(${cur.id}, '${esc(cur.patient_name)}')">Add Rx / Notes</button>
+           <button class="btn success" onclick="completeAndNext(${cur.id})">Complete Checkup and Call Next</button>
+         </div>`
+      : `<p class="muted">No active checkup right now.</p>`;
+    $("#nxt-waiting").innerHTML = nxt
+      ? `<p><strong>${esc(nxt.patient_name)}</strong> (${nxt.age} yrs, ${esc(nxt.gender)})</p>
+         <p class="muted">Concern: ${esc(nxt.disease)} | Date: ${nxt.appointment_date}</p>`
+      : `<p class="muted">No other patients waiting in line.</p>`;
     renderDocAppts();
     renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
   }
+
+  window.completeAndNext = async (aid) => {
+    try {
+      const res = await api(`/api/doctor/appointments/${aid}/complete-next`, { method: "POST", body: JSON.stringify({}) });
+      toast(res.next ? `Checkup completed. Called next: ${res.next.patient_name}` : "Checkup completed. No more patients waiting.");
+      loadDoctorPortal();
+    } catch (err) { toast(err.message, true); }
+  };
 
   window.openClinical = (aid, pname) => {
     const cur = allDocAppts.find((x) => x.id === aid) || {};
