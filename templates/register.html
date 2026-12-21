@@ -53,6 +53,10 @@
             <label for="r-license">Medical License Number</label>
             <input type="text" id="r-license" />
           </div>
+          <div class="field">
+            <label for="r-exp">Years of Experience</label>
+            <input type="number" id="r-exp" min="0" max="70" placeholder="e.g. 8" />
+          </div>
         </div>
         <div class="field">
           <label for="r-email">Email Address</label>
@@ -104,6 +108,7 @@
             disease: $("#r-disease").value || "General Checkup",
             specialization: $("#r-spec").value,
             license_no: $("#r-license").value,
+            experience_years: $("#r-exp").value || 0,
             email: $("#r-email").value,
             username: selectedRole === "Patient" ? $("#r-email").value : $("#r-user").value,
             password: $("#r-pass").value,

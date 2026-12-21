@@ -200,8 +200,10 @@ def init_db():
             name VARCHAR(120) NOT NULL,
             specialization VARCHAR(120) NOT NULL,
             phone VARCHAR(32),
+            experience_years INT DEFAULT 0,
             available BOOLEAN DEFAULT TRUE
         );
+        ALTER TABLE doctors ADD COLUMN IF NOT EXISTS experience_years INT DEFAULT 0;
         CREATE TABLE IF NOT EXISTS users (
             id SERIAL PRIMARY KEY,
             username VARCHAR(64) UNIQUE NOT NULL,
@@ -224,6 +226,7 @@ def init_db():
         ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_id INT REFERENCES patients(id) ON DELETE SET NULL;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS doctor_id INT REFERENCES doctors(id) ON DELETE SET NULL;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS experience_years INT DEFAULT 0;
 
         CREATE TABLE IF NOT EXISTS password_resets (
             id SERIAL PRIMARY KEY,
@@ -262,6 +265,7 @@ def init_db():
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS paid BOOLEAN DEFAULT FALSE;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS token_number INT;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS priority VARCHAR(16) DEFAULT 'Normal';
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -524,9 +528,10 @@ def register():
             conn.commit()
             msg = "Patient account created! Sign in with your email and password."
         else:
+            exp_years = max(0, int(d.get("experience_years") or 0)) if str(d.get("experience_years") or "").isdigit() else 0
             cur.execute(
-                "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, license_no) VALUES (%s, %s, %s, %s, 'Pending', %s, %s, %s, %s)",
-                (username, email or None, generate_password_hash(password), role, full_name, d.get("specialization", ""), d.get("phone", ""), d.get("license_no", "")),
+                "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, license_no, experience_years) VALUES (%s, %s, %s, %s, 'Pending', %s, %s, %s, %s, %s)",
+                (username, email or None, generate_password_hash(password), role, full_name, d.get("specialization", ""), d.get("phone", ""), d.get("license_no", ""), exp_years),
             )
             log_audit(cur, username, f"Submitted {role} application: {full_name}")
             conn.commit()
@@ -667,7 +672,7 @@ def complete_password_reset():
 def list_applications():
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("SELECT id, username, role, status, full_name, specialization, phone, license_no FROM users WHERE status = 'Pending' ORDER BY id DESC")
+    cur.execute("SELECT id, username, role, status, full_name, specialization, phone, license_no, COALESCE(experience_years, 0) AS experience_years FROM users WHERE status = 'Pending' ORDER BY id DESC")
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -693,8 +698,8 @@ def decide_application(uid):
     doc_id = u["doctor_id"]
     if decision == "Approved" and u["role"] == "Doctor" and not doc_id:
         cur.execute(
-            "INSERT INTO doctors (name, specialization, phone) VALUES (%s, %s, %s) RETURNING id",
-            (u["full_name"] or u["username"], u["specialization"] or "General Medicine", u["phone"] or ""),
+            "INSERT INTO doctors (name, specialization, phone, experience_years) VALUES (%s, %s, %s, %s) RETURNING id",
+            (u["full_name"] or u["username"], u["specialization"] or "General Medicine", u["phone"] or "", u.get("experience_years") or 0),
         )
         doc_id = cur.fetchone()["id"]
 
@@ -728,6 +733,7 @@ def admin_create_doctor():
     name = d.get("name", "").strip()
     spec = d.get("specialization", "").strip()
     phone = d.get("phone", "").strip()
+    exp_years = max(0, int(d.get("experience_years") or 0)) if str(d.get("experience_years") or "").isdigit() else 0
     if not username or not name or not spec:
         return jsonify({"error": "Name, specialization, and email/username are required"}), 400
     temp_pwd = secrets.token_urlsafe(24)
@@ -736,11 +742,11 @@ def admin_create_doctor():
             cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s)", (email,))
             if cur.fetchone():
                 return jsonify({"error": "An account with this email already exists"}), 409
-        cur.execute("INSERT INTO doctors (name, specialization, phone) VALUES (%s, %s, %s) RETURNING *", (name, spec, phone))
+        cur.execute("INSERT INTO doctors (name, specialization, phone, experience_years) VALUES (%s, %s, %s, %s) RETURNING *", (name, spec, phone, exp_years))
         doc = cur.fetchone()
         cur.execute(
-            "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, doctor_id) VALUES (%s, %s, %s, 'Doctor', 'Approved', %s, %s, %s, %s) RETURNING id",
-            (username, email or None, generate_password_hash(temp_pwd), name, spec, phone, doc["id"]),
+            "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, doctor_id, experience_years) VALUES (%s, %s, %s, 'Doctor', 'Approved', %s, %s, %s, %s, %s) RETURNING id",
+            (username, email or None, generate_password_hash(temp_pwd), name, spec, phone, doc["id"], exp_years),
         )
         uid = cur.fetchone()["id"]
         send_setup_link(cur, uid, email or (username if "@" in username else None))
@@ -1164,12 +1170,27 @@ def doctors():
             LIMIT 1
         ) lv ON TRUE
         WHERE d.name ILIKE %s OR d.specialization ILIKE %s
-        ORDER BY d.specialization ASC, d.name ASC, d.id ASC
+        ORDER BY d.specialization ASC, COALESCE(d.experience_years, 0) DESC, d.name ASC, d.id ASC
     """, (q, q))
     rows = cur.fetchall()
     cur.close()
     conn.close()
     return jsonify(rows)
+
+
+@app.route("/api/admin/doctors/<int:did>/experience", methods=["PATCH"])
+@login_required(roles=["Admin"])
+def update_doctor_experience(did):
+    d = request.get_json(force=True)
+    exp_years = max(0, int(d.get("experience_years") or 0))
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("UPDATE doctors SET experience_years = %s WHERE id = %s RETURNING *", (exp_years, did))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Doctor not found"}), 404
+        cur.execute("UPDATE users SET experience_years = %s WHERE doctor_id = %s", (exp_years, did))
+        log_audit(cur, session["user"]["username"], f"Updated experience for {row['name']} to {exp_years} yrs")
+    return jsonify(row)
 
 
 @app.route("/api/doctors/<int:did>/availability", methods=["PATCH"])
@@ -1206,11 +1227,12 @@ def appointments():
         d = request.get_json(force=True)
         doc_id = int(d["doctor_id"]) if d.get("doctor_id") else None
         status = "Assigned" if doc_id else "Pending Routing"
+        priority = "Serious" if d.get("priority") == "Serious" else "Normal"
         appt_date = d.get("appointment_date") or datetime.utcnow().strftime("%Y-%m-%d")
         token_num = next_token_for_date(cur, appt_date) if doc_id else None
         cur.execute(
-            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee, token_number, approved_at) VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s IS NOT NULL THEN NOW() ELSE NULL END) RETURNING *",
-            (int(d["patient_id"]), doc_id, appt_date, status, d.get("notes", ""), parse_fee(d.get("fee"), 50.0), token_num, token_num),
+            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee, token_number, approved_at, priority) VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s IS NOT NULL THEN NOW() ELSE NULL END, %s) RETURNING *",
+            (int(d["patient_id"]), doc_id, appt_date, status, d.get("notes", ""), parse_fee(d.get("fee"), 50.0), token_num, token_num, priority),
         )
         row = cur.fetchone()
         conn.commit()
@@ -1243,7 +1265,7 @@ def appointments():
     """
     if today_only:
         sql += " AND a.appointment_date = CURRENT_DATE"
-    sql += " ORDER BY CASE WHEN a.status = 'Pending Routing' THEN 0 ELSE 1 END, CASE WHEN a.status = 'Pending Routing' THEN a.id ELSE NULL END ASC, a.appointment_date DESC, a.token_number ASC NULLS LAST, a.id DESC LIMIT %s OFFSET %s"
+    sql += " ORDER BY CASE WHEN a.status = 'Pending Routing' THEN 0 ELSE 1 END, CASE WHEN a.status = 'Pending Routing' AND a.priority = 'Serious' THEN 0 ELSE 1 END, CASE WHEN a.status = 'Pending Routing' THEN a.id ELSE NULL END ASC, a.appointment_date DESC, a.token_number ASC NULLS LAST, a.id DESC LIMIT %s OFFSET %s"
     cur.execute(sql, (q, q, q, limit, offset))
     rows = cur.fetchall()
     cur.close()
@@ -1282,6 +1304,19 @@ def route_appointment(aid):
         )
         row = cur.fetchone()
         log_audit(cur, session["user"]["username"], f"Approved & routed appointment #{aid} (Token #{token_num}) to doctor #{doc_id}")
+    return jsonify(row)
+
+
+@app.route("/api/appointments/<int:aid>/priority", methods=["PATCH"])
+@login_required(roles=["Admin", "Receptionist"])
+def update_priority(aid):
+    d = request.get_json(force=True)
+    priority = "Serious" if d.get("priority") == "Serious" else "Normal"
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("UPDATE appointments SET priority = %s WHERE id = %s RETURNING *", (priority, aid))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Appointment not found"}), 404
     return jsonify(row)
 
 
@@ -1605,9 +1640,10 @@ def walkin_checkin():
             doc_id = int(d["doctor_id"])
             today_str = datetime.utcnow().strftime("%Y-%m-%d")
             appt_tok = next_token_for_date(cur, today_str)
+            priority = "Serious" if d.get("priority") == "Serious" else "Normal"
             cur.execute(
-                "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, token_number, approved_at) VALUES (%s, %s, %s, 'Assigned', %s, %s, NOW()) RETURNING *",
-                (patient["id"], doc_id, today_str, f"Walk-in: {d['disease']}", appt_tok),
+                "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, token_number, approved_at, priority) VALUES (%s, %s, %s, 'Assigned', %s, %s, NOW(), %s) RETURNING *",
+                (patient["id"], doc_id, today_str, f"Walk-in: {d['disease']}", appt_tok, priority),
             )
             appt_row = cur.fetchone()
         log_audit(cur, session["user"]["username"], f"Walk-in check-in + OPD Token #{next_token} for {name}")

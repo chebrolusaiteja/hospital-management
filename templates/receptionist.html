@@ -47,6 +47,7 @@
       <input type="text" id="wk-phone" placeholder="Phone" />
       <input type="email" id="wk-email" placeholder="Email (optional, sends portal setup link)" />
       <select id="wk-doctor" aria-label="Optional doctor assignment"></select>
+      <select id="wk-priority" aria-label="Case priority"><option value="Normal">Normal</option><option value="Serious">Serious</option></select>
       <button type="submit" class="btn primary">Check In &amp; Issue Token</button>
     </form>
   </div>
@@ -59,6 +60,7 @@
     <form id="rec-book-form" class="form-row">
       <select id="rb-patient" aria-label="Select patient" required></select>
       <select id="rb-doctor" aria-label="Select available doctor" required></select>
+      <select id="rb-priority" aria-label="Case priority"><option value="Normal">Normal</option><option value="Serious">Serious</option></select>
       <input type="date" id="rb-date" required />
       <input type="text" id="rb-notes" placeholder="Notes" />
       <button type="submit" class="btn primary">Book</button>
@@ -144,8 +146,9 @@
       if (!items.length) return "";
       const opts = items.map((d) => {
         const disabled = (!d.available || d.on_leave) ? "disabled" : "";
+        const exp = d.experience_years || 0;
         const tag = d.on_leave ? ` [On Leave: ${d.leave_start} to ${d.leave_end}]` : (d.available ? "" : " [Unavailable]");
-        return `<option value="${d.id}" ${disabled}>${esc(d.name)} — ${esc(spec)}${tag}</option>`;
+        return `<option value="${d.id}" ${disabled}>${esc(d.name)} — ${esc(spec)} (${exp} yrs exp)${tag}</option>`;
       }).join("");
       return `<optgroup label="${esc(spec)}">${opts}</optgroup>`;
     }).join("");
@@ -173,6 +176,7 @@
         <td>${a.token_number ? `<span class="badge ok">#${a.token_number}</span>` : `<span class="badge warn">Pending</span>`}</td>
         <td>
           <strong>${esc(a.patient_name)}</strong> (${a.patient_age || "—"} yrs, ${esc(a.patient_gender || "—")})
+          ${a.priority === "Serious" ? '<span class="badge danger">Serious</span>' : ""}
           <br/><span class="muted">${esc(a.disease || "")}${a.notes ? " · " + esc(a.notes) : ""}${a.patient_phone ? " · " + esc(a.patient_phone) : ""}</span>
           ${a.vitals ? `<br/><span class="badge">Vitals: ${esc(a.vitals)}</span>` : ""}
         </td>
@@ -183,6 +187,7 @@
           <select id="rd-${a.id}" aria-label="Route doctor for appointment ${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">${a.token_number ? "Reassign" : "Approve & Route"}</button>
           <button class="btn" onclick="openVitalsModal(${a.id}, '${esc(a.patient_name)}', '${esc(a.vitals || "")}')">Vitals</button>
+          <button class="btn" onclick="togglePriority(${a.id}, '${a.priority === "Serious" ? "Normal" : "Serious"}')">${a.priority === "Serious" ? "Mark Normal" : "Mark Serious"}</button>
           ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
           ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptRec(${a.id})">Cancel</button>` : ""}
         </td>
@@ -207,13 +212,14 @@
       <div style="margin-bottom:20px;">
         <h4 style="margin:0 0 8px; padding-bottom:6px; border-bottom:1px solid var(--border);">${esc(spec)} (${list.length})</h4>
         <table>
-          <thead><tr><th>ID</th><th>Doctor</th><th>Post</th><th>Phone</th><th>Status</th></tr></thead>
+          <thead><tr><th>ID</th><th>Doctor</th><th>Post</th><th>Experience</th><th>Phone</th><th>Status</th></tr></thead>
           <tbody>
             ${list.map((d) => `
               <tr>
                 <td>${d.id}</td>
                 <td><strong>${esc(d.name)}</strong></td>
                 <td>${esc(d.specialization)}</td>
+                <td>${d.experience_years || 0} yrs${(d.experience_years || 0) >= 10 ? ' <span class="badge ok">Senior</span>' : ""}</td>
                 <td>${esc(d.phone || "")}</td>
                 <td>${d.on_leave
                   ? `<span class="badge warn">On Leave (${d.leave_start} to ${d.leave_end})</span>`
@@ -292,7 +298,7 @@
 
   $("#rec-book-form").onsubmit = async (e) => {
     e.preventDefault();
-    await api("/api/appointments", { method: "POST", body: JSON.stringify({ patient_id: $("#rb-patient").value, doctor_id: $("#rb-doctor").value, appointment_date: $("#rb-date").value, notes: $("#rb-notes").value }) });
+    await api("/api/appointments", { method: "POST", body: JSON.stringify({ patient_id: $("#rb-patient").value, doctor_id: $("#rb-doctor").value, priority: $("#rb-priority").value, appointment_date: $("#rb-date").value, notes: $("#rb-notes").value }) });
     e.target.reset();
     toast("Appointment booked");
     loadReceptionist();
@@ -309,6 +315,12 @@
     if (!confirm("Cancel this appointment?")) return;
     await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
     toast("Appointment cancelled");
+    loadReceptionist();
+  };
+
+  window.togglePriority = async (id, nextPrio) => {
+    await api(`/api/appointments/${id}/priority`, { method: "PATCH", body: JSON.stringify({ priority: nextPrio }) });
+    toast(`Marked as ${nextPrio}`);
     loadReceptionist();
   };
 
@@ -350,6 +362,7 @@
         phone: $("#wk-phone").value,
         email: $("#wk-email").value,
         doctor_id: $("#wk-doctor").value || null,
+        priority: $("#wk-priority").value,
       }),
     });
     e.target.reset();
