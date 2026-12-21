@@ -147,10 +147,12 @@
       const items = onlyAvailable ? list.filter((d) => d.available && !d.on_leave) : list;
       if (!items.length) return "";
       const opts = items.map((d) => {
-        const disabled = (!d.available || d.on_leave) ? "disabled" : "";
+        const full = (d.today_booked || 0) >= (d.daily_capacity || 25);
+        const disabled = (!d.available || d.on_leave || full) ? "disabled" : "";
         const exp = d.experience_years || 0;
-        const tag = d.on_leave ? ` [On Leave: ${d.leave_start} to ${d.leave_end}]` : (d.available ? "" : " [Unavailable]");
-        return `<option value="${d.id}" ${disabled}>${esc(d.name)} — ${esc(spec)} (${exp} yrs exp)${tag}</option>`;
+        const capTxt = `${d.today_booked || 0}/${d.daily_capacity || 25}`;
+        const tag = d.on_leave ? ` [On Leave: ${d.leave_start} to ${d.leave_end}]` : (full ? ` [Full ${capTxt}]` : (d.available ? "" : " [Unavailable]"));
+        return `<option value="${d.id}" ${disabled}>${esc(d.name)} — ${esc(spec)} (${exp} yrs, ${esc(d.shift_slot || "Morning")}, ${capTxt})${tag}</option>`;
       }).join("");
       return `<optgroup label="${esc(spec)}">${opts}</optgroup>`;
     }).join("");
@@ -183,12 +185,15 @@
           ${a.vitals ? `<br/><span class="badge">Vitals: ${esc(a.vitals)}</span>` : ""}
         </td>
         <td>${esc(a.doctor_name)}${a.doctor_on_leave ? '<br/><span class="badge warn">On Leave!</span>' : ""}</td><td>${a.appointment_date}</td>
-        <td>${statusBadge(a.status)}</td>
+        <td>${statusBadge(a.status)}${a.lab_status && a.lab_status !== "None" ? `<br/><span class="badge">Lab: ${esc(a.lab_status)}</span>` : ""}${a.pharmacy_status && a.pharmacy_status !== "None" ? `<br/><span class="badge">Rx: ${esc(a.pharmacy_status)}</span>` : ""}</td>
         <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
         <td class="form-row">
           <select id="rd-${a.id}" aria-label="Route doctor for appointment ${a.id}">${docOpts}</select>
           <button class="btn primary" onclick="routeAppt(${a.id})">${a.token_number ? "Reassign" : "Approve & Route"}</button>
           <button class="btn" onclick="openVitalsModal(${a.id}, '${esc(a.patient_name)}', '${esc(a.vitals || "")}')">Vitals</button>
+          ${a.lab_status === "Ordered" ? `<button class="btn" onclick="advHandoff(${a.id}, 'Sample Collected', null)">Sample Collected</button>` : ""}
+          ${a.lab_status === "Sample Collected" ? `<button class="btn" onclick="advHandoff(${a.id}, 'Report Ready', null)">Report Ready</button>` : ""}
+          ${a.pharmacy_status === "Prescribed" ? `<button class="btn" onclick="advHandoff(${a.id}, null, 'Dispensed')">Dispense Rx</button>` : ""}
           <button class="btn" onclick="togglePriority(${a.id}, '${a.priority === "Serious" ? "Normal" : "Serious"}')">${a.priority === "Serious" ? "Mark Normal" : "Mark Serious"}</button>
           ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
           ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptRec(${a.id})">Cancel</button>` : ""}
@@ -214,18 +219,19 @@
       <div style="margin-bottom:20px;">
         <h4 style="margin:0 0 8px; padding-bottom:6px; border-bottom:1px solid var(--border);">${esc(spec)} (${list.length})</h4>
         <table>
-          <thead><tr><th>ID</th><th>Doctor</th><th>Post</th><th>Experience</th><th>Phone</th><th>Status</th></tr></thead>
+          <thead><tr><th>ID</th><th>Doctor</th><th>Post &amp; Shift</th><th>Experience</th><th>Phone</th><th>Status &amp; Cap</th></tr></thead>
           <tbody>
             ${list.map((d) => `
               <tr>
                 <td>${d.id}</td>
                 <td><strong>${esc(d.name)}</strong></td>
-                <td>${esc(d.specialization)}</td>
+                <td>${esc(d.specialization)}<br/><span class="muted">${esc(d.shift_slot || "Morning")} (${esc(d.shift_days || "Mon-Sat")})</span></td>
                 <td>${d.experience_years || 0} yrs${(d.experience_years || 0) >= 10 ? ' <span class="badge ok">Senior</span>' : ""}</td>
                 <td>${esc(d.phone || "")}</td>
                 <td>${d.on_leave
                   ? `<span class="badge warn">On Leave (${d.leave_start} to ${d.leave_end})</span>`
-                  : `<span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span>`}</td>
+                  : `<span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span>`}
+                  <br/><span class="muted">Today: ${d.today_booked || 0}/${d.daily_capacity || 25}</span></td>
               </tr>
             `).join("")}
           </tbody>
@@ -361,6 +367,12 @@
       toast(`Patient shifted to ICU bed ${res.bed_number}`);
       loadReceptionist();
     } catch (err) { toast(err.message, true); }
+  };
+
+  window.advHandoff = async (aid, labS, pharmS) => {
+    await api(`/api/appointments/${aid}/handoff`, { method: "PATCH", body: JSON.stringify({ lab_status: labS, pharmacy_status: pharmS }) });
+    toast("Handoff status updated");
+    loadReceptionist();
   };
 
   window.togglePriority = async (id, nextPrio) => {

@@ -133,7 +133,7 @@
           <br/><span class="muted">Cons: $${Number(a.consultation_fee ?? 50).toFixed(2)} + Lab: $${Number(a.lab_fee ?? 0).toFixed(2)}</span>
           <br/>${a.paid ? `<span class="badge ok">Paid</span>${a.receipt_no ? `<br/><span class="muted">${esc(a.receipt_no)}</span>` : ""}` : '<span class="badge warn">Unpaid</span>'}
         </td>
-        <td>${statusBadge(a.status)}${a.feedback_rating ? `<br/><span class="badge">Rated ${a.feedback_rating}/5</span>` : ""}</td>
+        <td>${statusBadge(a.status)}${a.lab_status && a.lab_status !== "None" ? `<br/><span class="badge">Lab: ${esc(a.lab_status)}</span>` : ""}${a.pharmacy_status && a.pharmacy_status !== "None" ? `<br/><span class="badge">Rx: ${esc(a.pharmacy_status)}</span>` : ""}${a.feedback_rating ? `<br/><span class="badge">Rated ${a.feedback_rating}/5</span>` : ""}</td>
         <td class="form-row">
           ${(a.status === "Pending Routing" || a.status === "Assigned") ? `<button class="btn" onclick="rescheduleAppt(${a.id}, '${a.appointment_date}')">Reschedule</button><button class="btn danger" onclick="cancelAppt(${a.id})">Cancel</button>` : ""}
           ${(a.paid || a.status === "Completed" || a.diagnosis || a.prescription) ? `<button class="btn" onclick="printPatientRx(${a.id})">${a.paid ? "View / Print Receipt" : "Print Rx"}</button>` : ""}

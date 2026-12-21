@@ -97,7 +97,7 @@
         <td>${esc(a.disease)}</td>
         <td>${a.appointment_date}</td>
         <td>${esc(a.notes || "")}</td>
-        <td>${statusBadge(a.status)}</td>
+        <td>${statusBadge(a.status)}${a.lab_status && a.lab_status !== "None" ? `<br/><span class="badge">Lab: ${esc(a.lab_status)}</span>` : ""}${a.pharmacy_status && a.pharmacy_status !== "None" ? `<br/><span class="badge">Rx: ${esc(a.pharmacy_status)}</span>` : ""}</td>
         <td class="form-row">
           <button class="btn" onclick="viewHistory(${a.patient_id}, '${esc(a.patient_name)}')">History</button>
           <button class="btn primary" onclick="openClinical(${a.id}, '${esc(a.patient_name)}')">Rx / Complete</button>

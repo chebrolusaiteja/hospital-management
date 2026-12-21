@@ -205,6 +205,9 @@ def init_db():
             available BOOLEAN DEFAULT TRUE
         );
         ALTER TABLE doctors ADD COLUMN IF NOT EXISTS experience_years INT DEFAULT 0;
+        ALTER TABLE doctors ADD COLUMN IF NOT EXISTS daily_capacity INT DEFAULT 25;
+        ALTER TABLE doctors ADD COLUMN IF NOT EXISTS shift_slot VARCHAR(32) DEFAULT 'Morning (09:00-14:00)';
+        ALTER TABLE doctors ADD COLUMN IF NOT EXISTS shift_days VARCHAR(64) DEFAULT 'Mon-Sat';
         CREATE TABLE IF NOT EXISTS users (
             id SERIAL PRIMARY KEY,
             username VARCHAR(64) UNIQUE NOT NULL,
@@ -289,6 +292,18 @@ def init_db():
             allergies TEXT
         );
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS family_member_id INT REFERENCES family_members(id) ON DELETE SET NULL;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_status VARCHAR(32) DEFAULT 'None';
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS pharmacy_status VARCHAR(32) DEFAULT 'None';
+
+        CREATE TABLE IF NOT EXISTS inventory_items (
+            id SERIAL PRIMARY KEY,
+            name VARCHAR(120) NOT NULL,
+            category VARCHAR(64) DEFAULT 'Medicine',
+            quantity INT NOT NULL DEFAULT 0,
+            min_threshold INT NOT NULL DEFAULT 10,
+            unit VARCHAR(32) DEFAULT 'units',
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -1045,13 +1060,98 @@ def update_bed(bid):
 @app.route("/api/admin/audit", methods=["GET"])
 @login_required(roles=["Admin"])
 def get_audit_logs():
-    conn = get_db()
-    cur = conn.cursor()
-    cur.execute("SELECT id, actor, action, created_at::text FROM audit_logs ORDER BY id DESC LIMIT 25")
-    rows = cur.fetchall()
-    cur.close()
-    conn.close()
+    actor = request.args.get("actor", "").strip()
+    from_date = request.args.get("from_date", "").strip()
+    to_date = request.args.get("to_date", "").strip()
+    clauses = ["1=1"]
+    params = []
+    if actor:
+        clauses.append("actor ILIKE %s")
+        params.append(f"%{actor}%")
+    if from_date:
+        clauses.append("created_at::date >= %s")
+        params.append(from_date)
+    if to_date:
+        clauses.append("created_at::date <= %s")
+        params.append(to_date)
+    where_sql = " AND ".join(clauses)
+    with db_cursor() as (conn, cur):
+        cur.execute(f"SELECT id, actor, action, created_at::text FROM audit_logs WHERE {where_sql} ORDER BY id DESC LIMIT 50", tuple(params))
+        rows = cur.fetchall()
     return jsonify(rows)
+
+
+@app.route("/api/admin/audit/export")
+@login_required(roles=["Admin"])
+def export_audit_logs():
+    actor = request.args.get("actor", "").strip()
+    from_date = request.args.get("from_date", "").strip()
+    to_date = request.args.get("to_date", "").strip()
+    clauses = ["1=1"]
+    params = []
+    if actor:
+        clauses.append("actor ILIKE %s")
+        params.append(f"%{actor}%")
+    if from_date:
+        clauses.append("created_at::date >= %s")
+        params.append(from_date)
+    if to_date:
+        clauses.append("created_at::date <= %s")
+        params.append(to_date)
+    where_sql = " AND ".join(clauses)
+    with db_cursor() as (conn, cur):
+        cur.execute(f"SELECT id, actor, action, created_at::text AS timestamp FROM audit_logs WHERE {where_sql} ORDER BY id DESC LIMIT 1000", tuple(params))
+        rows = cur.fetchall()
+    buf = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(buf, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    return Response(buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=audit-logs.csv"})
+
+
+@app.route("/api/admin/inventory", methods=["GET", "POST"])
+@login_required(roles=["Admin"])
+def admin_inventory():
+    if request.method == "POST":
+        d = request.get_json(force=True)
+        name = (d.get("name") or "").strip()
+        if not name:
+            return jsonify({"error": "Item name required"}), 400
+        qty = max(0, int(d.get("quantity") or 0))
+        min_t = max(0, int(d.get("min_threshold") or 10))
+        with db_cursor(commit=True) as (conn, cur):
+            cur.execute(
+                "INSERT INTO inventory_items (name, category, quantity, min_threshold, unit) VALUES (%s, %s, %s, %s, %s) RETURNING *",
+                (name, (d.get("category") or "Medicine").strip(), qty, min_t, (d.get("unit") or "units").strip()),
+            )
+            row = cur.fetchone()
+            log_audit(cur, session["user"]["username"], f"Added inventory item {name} ({qty} {row['unit']})")
+        return jsonify(row), 201
+    with db_cursor() as (conn, cur):
+        cur.execute("SELECT *, (quantity <= min_threshold) AS low_stock FROM inventory_items ORDER BY (quantity <= min_threshold) DESC, id DESC")
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/inventory/<int:iid>", methods=["PATCH", "DELETE"])
+@login_required(roles=["Admin"])
+def admin_inventory_item(iid):
+    with db_cursor(commit=True) as (conn, cur):
+        if request.method == "DELETE":
+            cur.execute("DELETE FROM inventory_items WHERE id = %s RETURNING name", (iid,))
+            row = cur.fetchone()
+            if not row:
+                return jsonify({"error": "Item not found"}), 404
+            return jsonify({"deleted": iid})
+        d = request.get_json(force=True)
+        qty = max(0, int(d.get("quantity") or 0))
+        cur.execute("UPDATE inventory_items SET quantity = %s, updated_at = NOW() WHERE id = %s RETURNING *, (quantity <= min_threshold) AS low_stock", (qty, iid))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Item not found"}), 404
+        log_audit(cur, session["user"]["username"], f"Updated inventory {row['name']} to {qty} {row['unit']}")
+    return jsonify(row)
 
 
 @app.route("/api/admin/daily-logs", methods=["GET"])
@@ -1346,7 +1446,8 @@ def doctors():
         SELECT d.*, u.id AS user_id, COALESCE(u.is_active, TRUE) AS is_active,
                (lv.id IS NOT NULL) AS on_leave,
                lv.start_date::text AS leave_start,
-               lv.end_date::text AS leave_end
+               lv.end_date::text AS leave_end,
+               (SELECT COUNT(*) FROM appointments a WHERE a.doctor_id = d.id AND a.appointment_date = CURRENT_DATE AND a.status != 'Cancelled') AS today_booked
         FROM doctors d
         LEFT JOIN users u ON u.doctor_id = d.id
         LEFT JOIN LATERAL (
@@ -1379,6 +1480,25 @@ def update_doctor_experience(did):
             return jsonify({"error": "Doctor not found"}), 404
         cur.execute("UPDATE users SET experience_years = %s WHERE doctor_id = %s", (exp_years, did))
         log_audit(cur, session["user"]["username"], f"Updated experience for {row['name']} to {exp_years} yrs")
+    return jsonify(row)
+
+
+@app.route("/api/admin/doctors/<int:did>/schedule", methods=["PATCH"])
+@login_required(roles=["Admin"])
+def update_doctor_schedule(did):
+    d = request.get_json(force=True)
+    cap = max(1, min(200, int(d.get("daily_capacity") or 25)))
+    slot = (d.get("shift_slot") or "Morning (09:00-14:00)").strip()
+    days = (d.get("shift_days") or "Mon-Sat").strip()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            "UPDATE doctors SET daily_capacity = %s, shift_slot = %s, shift_days = %s WHERE id = %s RETURNING *",
+            (cap, slot, days, did),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Doctor not found"}), 404
+        log_audit(cur, session["user"]["username"], f"Updated schedule for {row['name']}: {slot} ({days}), cap {cap}/day")
     return jsonify(row)
 
 
@@ -1484,6 +1604,16 @@ def route_appointment(aid):
         lv = cur.fetchone()
         if lv:
             return jsonify({"error": f"Doctor is on approved leave ({lv['start_date']} to {lv['end_date']}). Please choose another specialist."}), 400
+        cur.execute("SELECT COALESCE(daily_capacity, 25) AS cap FROM doctors WHERE id = %s", (doc_id,))
+        doc_row = cur.fetchone()
+        cap = doc_row["cap"] if doc_row else 25
+        cur.execute(
+            "SELECT COUNT(*) AS cnt FROM appointments WHERE doctor_id = %s AND appointment_date = %s AND status != 'Cancelled' AND id != %s",
+            (doc_id, existing["appointment_date"], aid),
+        )
+        cnt = cur.fetchone()["cnt"]
+        if cnt >= cap:
+            return jsonify({"error": f"Doctor has reached daily capacity ({cnt}/{cap}) for {existing['appointment_date']}."}), 400
         token_num = existing["token_number"]
         if token_num is None:
             token_num = next_token_for_date(cur, existing["appointment_date"])
@@ -1664,18 +1794,50 @@ def save_clinical_notes(aid):
     d = request.get_json(force=True)
     conn = get_db()
     cur = conn.cursor()
+    lab_test = d.get("lab_test", "")
+    lab_res = d.get("lab_result", "")
+    rx_txt = d.get("prescription", "")
+    lab_status = d.get("lab_status") or ("Report Ready" if lab_res else ("Ordered" if lab_test else "None"))
+    pharm_status = d.get("pharmacy_status") or ("Prescribed" if rx_txt else "None")
     cur.execute("""
         UPDATE appointments
-        SET diagnosis = %s, prescription = %s, lab_test = %s, lab_result = %s, follow_up_date = %s, status = 'Completed'
+        SET diagnosis = %s, prescription = %s, lab_test = %s, lab_result = %s, follow_up_date = %s,
+            lab_status = %s, pharmacy_status = %s, status = 'Completed'
         WHERE id = %s AND doctor_id = %s
         RETURNING *
-    """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), d.get("follow_up_date") or None, aid, session["user"].get("doctor_id")))
+    """, (d.get("diagnosis", ""), rx_txt, lab_test, lab_res, d.get("follow_up_date") or None, lab_status, pharm_status, aid, session["user"].get("doctor_id")))
     row = cur.fetchone()
     if row:
         record_daily_treatment_log(cur, aid)
     conn.commit()
     cur.close()
     conn.close()
+    return jsonify(row)
+
+
+@app.route("/api/appointments/<int:aid>/handoff", methods=["PATCH"])
+@login_required(roles=["Admin", "Doctor", "Receptionist"])
+def update_handoff_status(aid):
+    d = request.get_json(force=True)
+    lab_s = d.get("lab_status")
+    pharm_s = d.get("pharmacy_status")
+    if lab_s and lab_s not in ("None", "Ordered", "Sample Collected", "Report Ready"):
+        return jsonify({"error": "Invalid lab status"}), 400
+    if pharm_s and pharm_s not in ("None", "Prescribed", "Dispensed"):
+        return jsonify({"error": "Invalid pharmacy status"}), 400
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            """
+            UPDATE appointments
+            SET lab_status = COALESCE(%s, lab_status),
+                pharmacy_status = COALESCE(%s, pharmacy_status)
+            WHERE id = %s RETURNING id, lab_status, pharmacy_status
+            """,
+            (lab_s, pharm_s, aid),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Appointment not found"}), 404
     return jsonify(row)
 
 
@@ -2027,6 +2189,12 @@ def dashboard():
     billing_split = cur.fetchone()
     cur.execute("SELECT COUNT(*) AS count FROM beds WHERE status = 'Occupied'")
     occupied_beds = cur.fetchone()["count"]
+    cur.execute("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status = 'Occupied' THEN 1 ELSE 0 END), 0) AS occupied, COALESCE(SUM(CASE WHEN status = 'Cleaning' THEN 1 ELSE 0 END), 0) AS cleaning, COALESCE(SUM(CASE WHEN status = 'Available' THEN 1 ELSE 0 END), 0) AS available, COALESCE(SUM(CASE WHEN ward = 'ICU' THEN 1 ELSE 0 END), 0) AS icu_total, COALESCE(SUM(CASE WHEN ward = 'ICU' AND status = 'Occupied' THEN 1 ELSE 0 END), 0) AS icu_occupied FROM beds")
+    bed_util = cur.fetchone()
+    cur.execute("SELECT COALESCE(SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END), 0) AS approved, COALESCE(SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END), 0) AS pending, COALESCE(SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END), 0) AS rejected FROM leave_requests WHERE date_trunc('month', start_date) = date_trunc('month', CURRENT_DATE)")
+    monthly_leaves = cur.fetchone()
+    cur.execute("SELECT COUNT(*) AS count FROM inventory_items WHERE quantity <= min_threshold")
+    low_stock_count = cur.fetchone()["count"]
     cur.execute("SELECT created_at::text AS day, COUNT(*) AS count FROM patients GROUP BY created_at ORDER BY created_at DESC LIMIT 7")
     patients_per_day = cur.fetchall()
     cur.execute("SELECT disease, COUNT(*) AS count FROM patients GROUP BY disease ORDER BY count DESC LIMIT 6")
@@ -2039,10 +2207,13 @@ def dashboard():
         "pending_routes": pending_routes,
         "pending_apps": pending_apps,
         "pending_leaves": pending_leaves,
+        "low_stock_count": low_stock_count,
         "emergency_count": emergency_count,
         "total_revenue": total_revenue,
         "billing_split": {"paid": billing_split["paid_count"], "unpaid": billing_split["unpaid_count"]},
         "occupied_beds": occupied_beds,
+        "bed_utilization": bed_util,
+        "monthly_leaves": monthly_leaves,
         "patients_per_day": list(reversed(patients_per_day)),
         "common_diseases": common_diseases,
     })

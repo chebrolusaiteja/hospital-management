@@ -10,6 +10,7 @@
 <button class="nav-btn" data-panel="approvals">Staff Approvals <span id="badge-apps" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="leaves">Leave Requests <span id="badge-leaves" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="beds">Beds &amp; Wards</button>
+<button class="nav-btn" data-panel="inventory">Inventory <span id="badge-lowstock" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="doctors">Doctors</button>
 <button class="nav-btn" data-panel="patients">Patients</button>
 <button class="nav-btn" data-panel="receptionists">Receptionists</button>
@@ -39,6 +40,8 @@
     <div class="card"><h3>Patients Per Day</h3><canvas id="chart-patients"></canvas></div>
     <div class="card"><h3>Common Diseases</h3><canvas id="chart-diseases"></canvas></div>
     <div class="card"><h3>Billing Status (Paid vs. Unpaid)</h3><canvas id="chart-billing"></canvas></div>
+    <div class="card"><h3>Bed Utilization (Occupied / Cleaning / Free)</h3><canvas id="chart-beds"></canvas></div>
+    <div class="card"><h3>Monthly Staff Leaves</h3><canvas id="chart-leaves"></canvas></div>
   </div>
 </section>
 
@@ -170,9 +173,38 @@
 </section>
 
 <!-- Audit Log -->
+<section id="panel-inventory" class="panel">
+  <div class="card">
+    <h3>Add Medicine or ICU Consumable</h3>
+    <form id="add-inv-form" class="form-row">
+      <input type="text" id="iv-name" placeholder="Item Name (e.g. Paracetamol 500mg)" required />
+      <select id="iv-cat"><option>Medicine</option><option>ICU Consumable</option><option>Lab Supply</option></select>
+      <input type="number" id="iv-qty" placeholder="Quantity" min="0" style="width:100px;" required />
+      <input type="number" id="iv-min" placeholder="Min Alert" min="0" value="10" style="width:100px;" required />
+      <input type="text" id="iv-unit" placeholder="Unit (tabs/vials)" value="units" style="width:120px;" required />
+      <button type="submit" class="btn primary">Add Item</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Inventory &amp; Low-Stock Alerts</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Item</th><th>Category</th><th>Stock</th><th>Alert Level</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody id="inv-body"></tbody>
+    </table>
+  </div>
+</section>
+
 <section id="panel-audit" class="panel">
   <div class="card">
-    <h3>Recent Activity and Audit Log</h3>
+    <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <h3 style="margin:0;">Recent Activity and Audit Log</h3>
+      <div class="form-row" style="flex-wrap:wrap;">
+        <input type="search" id="au-actor" placeholder="Filter user..." style="width:140px;" />
+        <input type="date" id="au-from" aria-label="Audit from date" />
+        <input type="date" id="au-to" aria-label="Audit to date" />
+        <a id="au-export" href="/api/admin/audit/export" class="btn primary">Export Audit CSV</a>
+      </div>
+    </div>
     <table>
       <thead><tr><th>ID</th><th>User</th><th>Action</th><th>Timestamp</th></tr></thead>
       <tbody id="audit-body"></tbody>
@@ -183,7 +215,7 @@
 
 {% block scripts %}
 <script>
-  let chartPatients, chartDiseases, chartBilling;
+  let chartPatients, chartDiseases, chartBilling, chartBeds, chartLeaves;
   let doctorsCache = [], patientsCache = [];
 
   async function loadOverview() {
@@ -196,6 +228,7 @@
     $("#st-emergencies").textContent = d.emergency_count;
     $("#badge-apps").textContent = d.pending_apps;
     $("#badge-leaves").textContent = d.pending_leaves || 0;
+    $("#badge-lowstock").textContent = d.low_stock_count || 0;
     if (chartPatients) chartPatients.destroy();
     chartPatients = new Chart($("#chart-patients"), {
       type: "bar",
@@ -214,6 +247,24 @@
         datasets: [{ data: [d.billing_split?.paid || 0, d.billing_split?.unpaid || 0], backgroundColor: ["#16a34a", "#d97706"] }],
       },
     });
+    if (chartBeds) chartBeds.destroy();
+    const bu = d.bed_utilization || {};
+    chartBeds = new Chart($("#chart-beds"), {
+      type: "doughnut",
+      data: {
+        labels: ["Occupied", "Cleaning", "Available"],
+        datasets: [{ data: [bu.occupied || 0, bu.cleaning || 0, bu.available || 0], backgroundColor: ["#dc2626", "#d97706", "#16a34a"] }],
+      },
+    });
+    if (chartLeaves) chartLeaves.destroy();
+    const ml = d.monthly_leaves || {};
+    chartLeaves = new Chart($("#chart-leaves"), {
+      type: "bar",
+      data: {
+        labels: ["Approved", "Pending", "Rejected"],
+        datasets: [{ label: "This Month", data: [ml.approved || 0, ml.pending || 0, ml.rejected || 0], backgroundColor: ["#16a34a", "#d97706", "#dc2626"] }],
+      },
+    });
   }
 
   async function loadDoctors() {
@@ -221,7 +272,7 @@
     doctorsCache = await api(`/api/doctors?q=${q}`);
     $("#doctors-body").innerHTML = doctorsCache.map((d) => `
       <tr>
-        <td>${d.id}</td><td>${esc(d.name)}</td><td>${esc(d.specialization)}</td><td>${d.experience_years || 0} yrs</td><td>${esc(d.phone || "")}</td>
+        <td>${d.id}</td><td>${esc(d.name)}</td><td>${esc(d.specialization)}</td><td>${d.experience_years || 0} yrs<br/><span class="muted">${esc(d.shift_slot || "Morning")} · ${d.today_booked || 0}/${d.daily_capacity || 25} today</span></td><td>${esc(d.phone || "")}</td>
         <td>
           <span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span>
           ${d.user_id && d.is_active === false ? '<span class="badge danger">Deactivated</span>' : ""}
@@ -229,6 +280,7 @@
         <td class="form-row">
           <button class="btn" onclick="toggleDoc(${d.id})">Toggle</button>
           <button class="btn" onclick="editDocExp(${d.id}, ${d.experience_years || 0})">Edit Exp</button>
+          <button class="btn" onclick="openScheduleModal(${d.id}, ${d.daily_capacity || 25}, '${esc(d.shift_slot || "Morning (09:00-14:00)")}', '${esc(d.shift_days || "Mon-Sat")}')">Schedule</button>
           ${d.user_id ? `<button class="btn" onclick="openResetPwd(${d.user_id}, '${esc(d.name)}')">Reset Password</button>` : ""}
           ${d.user_id ? `<button class="btn ${d.is_active === false ? "success" : "danger"}" onclick="toggleUserActive(${d.user_id})">${d.is_active === false ? "Activate" : "Deactivate"}</button>` : ""}
         </td>
@@ -305,11 +357,56 @@
   }
 
   async function loadAudit() {
-    const rows = await api("/api/admin/audit");
+    const qs = new URLSearchParams();
+    if ($("#au-actor")?.value.trim()) qs.set("actor", $("#au-actor").value.trim());
+    if ($("#au-from")?.value) qs.set("from_date", $("#au-from").value);
+    if ($("#au-to")?.value) qs.set("to_date", $("#au-to").value);
+    if ($("#au-export")) $("#au-export").href = `/api/admin/audit/export?${qs.toString()}`;
+    const rows = await api(`/api/admin/audit?${qs.toString()}`);
     $("#audit-body").innerHTML = rows.map((r) => `
       <tr><td>${r.id}</td><td>${esc(r.actor)}</td><td>${esc(r.action)}</td><td>${esc(r.created_at)}</td></tr>
     `).join("") || `<tr><td colspan="4" class="muted">No activity recorded yet.</td></tr>`;
   }
+
+  async function loadInventory() {
+    const rows = await api("/api/admin/inventory");
+    $("#inv-body").innerHTML = rows.map((i) => `
+      <tr>
+        <td>${i.id}</td><td><strong>${esc(i.name)}</strong></td><td>${esc(i.category)}</td>
+        <td>${i.quantity} ${esc(i.unit)}</td><td>&le; ${i.min_threshold}</td>
+        <td>${i.low_stock ? '<span class="badge danger">Low Stock</span>' : '<span class="badge ok">In Stock</span>'}</td>
+        <td class="form-row">
+          <button class="btn success" onclick="adjInv(${i.id}, ${i.quantity + 10})">+10</button>
+          <button class="btn" onclick="adjInv(${i.id}, ${Math.max(0, i.quantity - 1)})">-1</button>
+          <button class="btn danger" onclick="delInv(${i.id})">Delete</button>
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="7" class="muted">No inventory items yet.</td></tr>`;
+  }
+  window.adjInv = async (id, qty) => {
+    await api(`/api/admin/inventory/${id}`, { method: "PATCH", body: JSON.stringify({ quantity: qty }) });
+    loadInventory();
+    loadOverview();
+  };
+  window.delInv = async (id) => {
+    await api(`/api/admin/inventory/${id}`, { method: "DELETE" });
+    loadInventory();
+    loadOverview();
+  };
+  $("#add-inv-form").onsubmit = async (e) => {
+    e.preventDefault();
+    await api("/api/admin/inventory", {
+      method: "POST",
+      body: JSON.stringify({ name: $("#iv-name").value, category: $("#iv-cat").value, quantity: $("#iv-qty").value, min_threshold: $("#iv-min").value, unit: $("#iv-unit").value }),
+    });
+    e.target.reset();
+    toast("Inventory item added");
+    loadInventory();
+    loadOverview();
+  };
+  $("#au-actor").oninput = loadAudit;
+  $("#au-from").onchange = loadAudit;
+  $("#au-to").onchange = loadAudit;
 
   function shiftDate(isoDate, delta) {
     const d = new Date(isoDate + "T00:00:00");
@@ -462,6 +559,35 @@
     toast(`Application ${decision}`);
     loadAll();
   };
+  window.openScheduleModal = (did, cap, slot, days) => {
+    openModal("Doctor Shift & Capacity", `
+      <form id="sch-form" class="modal-form">
+        <label class="muted" style="font-size:12px;">Shift Window</label>
+        <select id="sch-slot">
+          <option ${slot.startsWith("Morning") ? "selected" : ""}>Morning (09:00-14:00)</option>
+          <option ${slot.startsWith("Afternoon") ? "selected" : ""}>Afternoon (14:00-19:00)</option>
+          <option ${slot.startsWith("Night") ? "selected" : ""}>Night (19:00-08:00)</option>
+          <option ${slot.startsWith("All") ? "selected" : ""}>All Day (09:00-19:00)</option>
+        </select>
+        <label class="muted" style="font-size:12px;">Duty Days</label>
+        <input id="sch-days" value="${esc(days)}" placeholder="e.g. Mon-Sat" required />
+        <label class="muted" style="font-size:12px;">Daily Patient Capacity</label>
+        <input id="sch-cap" type="number" min="1" max="200" value="${cap}" required />
+        <button type="submit" class="btn primary">Save Schedule</button>
+      </form>
+    `);
+    $("#sch-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/admin/doctors/${did}/schedule`, {
+        method: "PATCH",
+        body: JSON.stringify({ shift_slot: $("#sch-slot").value, shift_days: $("#sch-days").value, daily_capacity: $("#sch-cap").value }),
+      });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Doctor schedule updated");
+      loadDoctors();
+    };
+  };
+
   window.editDocExp = (did, curExp) => {
     openModal("Update Doctor Experience", `
       <form id="exp-form" class="modal-form">
@@ -583,7 +709,7 @@
 
   async function loadAll() {
     await Promise.all([loadDoctors(), loadPatients()]);
-    await Promise.all([loadOverview(), loadApps(), loadLeaves(), loadBeds(), loadAudit(), loadDailyLogs(), loadReceptionists()]);
+    await Promise.all([loadOverview(), loadApps(), loadLeaves(), loadBeds(), loadInventory(), loadAudit(), loadDailyLogs(), loadReceptionists()]);
   }
   loadAll();
 </script>
