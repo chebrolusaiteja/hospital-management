@@ -300,8 +300,12 @@ def init_db():
             lab_test VARCHAR(120),
             lab_result TEXT,
             fee NUMERIC(10,2) DEFAULT 50.00,
-            paid BOOLEAN DEFAULT FALSE
+            paid BOOLEAN DEFAULT FALSE,
+            discharged BOOLEAN DEFAULT FALSE,
+            discharged_at TIMESTAMP
         );
+        ALTER TABLE daily_treatment_logs ADD COLUMN IF NOT EXISTS discharged BOOLEAN DEFAULT FALSE;
+        ALTER TABLE daily_treatment_logs ADD COLUMN IF NOT EXISTS discharged_at TIMESTAMP;
 
         CREATE TABLE IF NOT EXISTS leave_requests (
             id SERIAL PRIMARY KEY,
@@ -957,6 +961,26 @@ def release_patient_bed(pid):
     return jsonify({"released": released})
 
 
+@app.route("/api/doctor/appointments/<int:aid>/discharge", methods=["POST"])
+@login_required(roles=["Doctor", "Admin"])
+def discharge_patient_appointment(aid):
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("SELECT id, patient_id, doctor_id FROM appointments WHERE id = %s", (aid,))
+        appt = cur.fetchone()
+        if not appt:
+            return jsonify({"error": "Appointment not found"}), 404
+        if session["user"]["role"] == "Doctor" and appt["doctor_id"] != session["user"].get("doctor_id"):
+            return jsonify({"error": "Not your appointment"}), 403
+        cur.execute("UPDATE beds SET patient_id = NULL, status = 'Available' WHERE patient_id = %s RETURNING bed_number, ward", (appt["patient_id"],))
+        released = cur.fetchall()
+        cur.execute("UPDATE appointments SET status = 'Completed', icu_requested = FALSE WHERE id = %s", (aid,))
+        record_daily_treatment_log(cur, aid)
+        cur.execute("UPDATE daily_treatment_logs SET discharged = TRUE, discharged_at = NOW() WHERE appointment_id = %s", (aid,))
+        bed_str = ", ".join(r["bed_number"] for r in released) if released else "none"
+        log_audit(cur, session["user"]["username"], f"Discharged patient #{appt['patient_id']} (appt #{aid}), emptied bed(s): {bed_str}")
+    return jsonify({"ok": True, "discharged": True, "released": released})
+
+
 @app.route("/api/admin/beds/<int:bid>", methods=["PATCH", "DELETE"])
 @login_required(roles=["Admin", "Receptionist"])
 def update_bed(bid):
@@ -1004,9 +1028,9 @@ def get_daily_logs():
     target_date = request.args.get("date", "").strip()
     with db_cursor() as (conn, cur):
         if target_date:
-            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time FROM daily_treatment_logs WHERE visit_date = %s ORDER BY completed_at DESC", (target_date,))
+            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time, to_char(discharged_at, 'HH24:MI') AS discharged_time FROM daily_treatment_logs WHERE visit_date = %s ORDER BY completed_at DESC", (target_date,))
         else:
-            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time FROM daily_treatment_logs WHERE visit_date = CURRENT_DATE ORDER BY completed_at DESC")
+            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time, to_char(discharged_at, 'HH24:MI') AS discharged_time FROM daily_treatment_logs WHERE visit_date = CURRENT_DATE ORDER BY completed_at DESC")
         rows = cur.fetchall()
     return jsonify(rows)
 
@@ -1115,14 +1139,16 @@ def export_daily_logs():
             cur.execute("""
                 SELECT visit_date::text, to_char(completed_at, 'HH24:MI') AS completed_time,
                        patient_name, patient_age, patient_gender, patient_phone, patient_disease,
-                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result, fee, paid
+                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result,
+                       fee, paid, discharged, to_char(discharged_at, 'HH24:MI') AS discharged_time
                 FROM daily_treatment_logs WHERE visit_date = %s ORDER BY completed_at DESC
             """, (target_date,))
         else:
             cur.execute("""
                 SELECT visit_date::text, to_char(completed_at, 'HH24:MI') AS completed_time,
                        patient_name, patient_age, patient_gender, patient_phone, patient_disease,
-                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result, fee, paid
+                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result,
+                       fee, paid, discharged, to_char(discharged_at, 'HH24:MI') AS discharged_time
                 FROM daily_treatment_logs WHERE visit_date = CURRENT_DATE ORDER BY completed_at DESC
             """)
         rows = cur.fetchall()

@@ -99,7 +99,7 @@
           <button class="btn" onclick="viewHistory(${a.patient_id}, '${esc(a.patient_name)}')">History</button>
           <button class="btn primary" onclick="openClinical(${a.id}, '${esc(a.patient_name)}')">Rx / Complete</button>
           ${a.assigned_bed
-            ? `<button class="btn" onclick="dischargeBed(${a.patient_id})">Free ${esc(a.assigned_bed)}</button>`
+            ? `<button class="btn" onclick="dischargePatient(${a.id}, '${esc(a.assigned_bed)}')">Discharge (Empty ${esc(a.assigned_bed)})</button>`
             : (a.icu_requested ? `<span class="badge warn">ICU Requested</span>` : `<button class="btn danger" onclick="requestIcu(${a.id}, '${esc(a.patient_name)}')">Shift to ICU</button>`)}
           ${(a.diagnosis || a.prescription) ? `<button class="btn" onclick="printRx(${a.id})">Print Rx</button>` : ""}
           <button class="btn danger" onclick="setStatus(${a.id}, 'Cancelled')">Cancel</button>
@@ -128,7 +128,7 @@
            <button class="btn primary" onclick="openClinical(${cur.id}, '${esc(cur.patient_name)}')">Add Rx / Notes</button>
            <button class="btn success" onclick="completeAndNext(${cur.id})">Complete Checkup and Call Next</button>
            ${cur.assigned_bed
-             ? `<button class="btn" onclick="dischargeBed(${cur.patient_id})">Discharge &amp; Free ${esc(cur.assigned_bed)}</button>`
+             ? `<button class="btn" onclick="dischargePatient(${cur.id}, '${esc(cur.assigned_bed)}')">Discharge Patient (Empty ${esc(cur.assigned_bed)})</button>`
              : (cur.icu_requested ? `<span class="badge warn">ICU Shift Requested</span>` : `<button class="btn danger" onclick="requestIcu(${cur.id}, '${esc(cur.patient_name)}')">Recommend ICU Shift</button>`)}
          </div>`
       : `<p class="muted">No active checkup right now.</p>`;
@@ -156,10 +156,11 @@
     };
   };
 
-  window.dischargeBed = async (pid) => {
-    if (!confirm("Release this patient's bed?")) return;
-    await api(`/api/icu/release-patient-bed/${pid}`, { method: "POST" });
-    toast("Bed released and marked Available");
+  window.dischargePatient = async (aid, bedNum) => {
+    if (!confirm(`Discharge patient and empty bed ${bedNum}?`)) return;
+    const res = await api(`/api/doctor/appointments/${aid}/discharge`, { method: "POST" });
+    const freed = (res.released || []).map((b) => b.bed_number).join(", ");
+    toast(freed ? `Patient discharged. Bed ${freed} is now empty.` : "Patient discharged.");
     loadDoctorPortal();
   };
 

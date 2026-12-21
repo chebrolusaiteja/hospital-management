@@ -354,6 +354,7 @@
           ${r.prescription ? `<strong>Rx:</strong> ${esc(r.prescription)}<br/>` : ""}
           ${r.lab_test ? `<strong>Lab:</strong> ${esc(r.lab_test)}${r.lab_result ? ` (${esc(r.lab_result)})` : ""}` : ""}
           ${(!r.diagnosis && !r.prescription && !r.lab_test) ? '<span class="muted">Completed</span>' : ""}
+          ${r.discharged ? `<br/><span class="badge ok">Discharged${r.discharged_time ? " @ " + esc(r.discharged_time) : ""}</span>` : ""}
         </td>
         <td>$${Number(r.fee || 50).toFixed(2)} ${r.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
       </tr>
