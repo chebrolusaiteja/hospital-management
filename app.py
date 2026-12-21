@@ -294,6 +294,20 @@ def init_db():
             fee NUMERIC(10,2) DEFAULT 50.00,
             paid BOOLEAN DEFAULT FALSE
         );
+
+        CREATE TABLE IF NOT EXISTS leave_requests (
+            id SERIAL PRIMARY KEY,
+            user_id INT REFERENCES users(id) ON DELETE CASCADE,
+            doctor_id INT REFERENCES doctors(id) ON DELETE SET NULL,
+            role VARCHAR(20) NOT NULL,
+            staff_name VARCHAR(120) NOT NULL,
+            specialization VARCHAR(120),
+            start_date DATE NOT NULL,
+            end_date DATE NOT NULL,
+            reason TEXT NOT NULL,
+            status VARCHAR(20) DEFAULT 'Pending',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE IF NOT EXISTS emergency_queue (
             id SERIAL PRIMARY KEY,
             priority INT NOT NULL,
@@ -877,6 +891,95 @@ def get_daily_logs():
     return jsonify(rows)
 
 
+@app.route("/api/leaves", methods=["GET", "POST"])
+@login_required(roles=["Doctor", "Receptionist"])
+def staff_leaves():
+    user = session["user"]
+    if request.method == "POST":
+        d = request.get_json(force=True)
+        start_date = (d.get("start_date") or "").strip()
+        end_date = (d.get("end_date") or "").strip()
+        reason = (d.get("reason") or "").strip()
+        if not start_date or not end_date or not reason:
+            return jsonify({"error": "From date, To date, and reason are required"}), 400
+        if end_date < start_date:
+            return jsonify({"error": "To date cannot be before From date"}), 400
+        with db_cursor(commit=True) as (conn, cur):
+            spec = "Front Desk"
+            doc_id = user.get("doctor_id")
+            if doc_id:
+                cur.execute("SELECT specialization FROM doctors WHERE id = %s", (doc_id,))
+                dr = cur.fetchone()
+                if dr and dr.get("specialization"):
+                    spec = dr["specialization"]
+            cur.execute(
+                """
+                INSERT INTO leave_requests (user_id, doctor_id, role, staff_name, specialization, start_date, end_date, reason)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id, user_id, doctor_id, role, staff_name, specialization,
+                          start_date::text AS start_date, end_date::text AS end_date, reason, status
+                """,
+                (user["id"], doc_id, user["role"], user.get("full_name") or user["username"], spec, start_date, end_date, reason),
+            )
+            row = cur.fetchone()
+            log_audit(cur, user["username"], f"Requested leave from {start_date} to {end_date}")
+        return jsonify(row), 201
+
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT id, user_id, doctor_id, role, staff_name, specialization,
+                   start_date::text AS start_date, end_date::text AS end_date, reason, status,
+                   to_char(created_at, 'YYYY-MM-DD HH24:MI') AS requested_at
+            FROM leave_requests
+            WHERE user_id = %s
+            ORDER BY id DESC
+            """,
+            (user["id"],),
+        )
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/leaves", methods=["GET"])
+@login_required(roles=["Admin"])
+def admin_leaves():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT id, user_id, doctor_id, role, staff_name, specialization,
+                   start_date::text AS start_date, end_date::text AS end_date, reason, status,
+                   to_char(created_at, 'YYYY-MM-DD HH24:MI') AS requested_at
+            FROM leave_requests
+            ORDER BY CASE WHEN status = 'Pending' THEN 0 ELSE 1 END, id DESC
+            """
+        )
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/leaves/<int:lid>/decision", methods=["POST"])
+@login_required(roles=["Admin"])
+def decide_leave(lid):
+    d = request.get_json(force=True)
+    decision = d.get("decision")
+    if decision not in ("Approved", "Rejected"):
+        return jsonify({"error": "Invalid decision"}), 400
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            """
+            UPDATE leave_requests SET status = %s WHERE id = %s
+            RETURNING id, staff_name, role, start_date::text AS start_date, end_date::text AS end_date, status
+            """,
+            (decision, lid),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Leave request not found"}), 404
+        log_audit(cur, session["user"]["username"], f"{decision} leave #{lid} for {row['staff_name']} ({row['start_date']} to {row['end_date']})")
+    return jsonify(row)
+
+
 @app.route("/api/admin/daily-logs/export")
 @login_required(roles=["Admin"])
 def export_daily_logs():
@@ -1019,11 +1122,23 @@ def doctors():
     cur = conn.cursor()
     q = f"%{request.args.get('q', '').strip()}%"
     cur.execute("""
-        SELECT d.*, u.id AS user_id
+        SELECT d.*, u.id AS user_id,
+               (lv.id IS NOT NULL) AS on_leave,
+               lv.start_date::text AS leave_start,
+               lv.end_date::text AS leave_end
         FROM doctors d
         LEFT JOIN users u ON u.doctor_id = d.id
+        LEFT JOIN LATERAL (
+            SELECT id, start_date, end_date
+            FROM leave_requests
+            WHERE doctor_id = d.id
+              AND status = 'Approved'
+              AND CURRENT_DATE BETWEEN start_date AND end_date
+            ORDER BY id DESC
+            LIMIT 1
+        ) lv ON TRUE
         WHERE d.name ILIKE %s OR d.specialization ILIKE %s
-        ORDER BY d.id DESC
+        ORDER BY d.specialization ASC, d.name ASC, d.id ASC
     """, (q, q))
     rows = cur.fetchall()
     cur.close()
@@ -1109,6 +1224,18 @@ def route_appointment(aid):
         existing = cur.fetchone()
         if not existing:
             return jsonify({"error": "Appointment not found"}), 404
+        cur.execute(
+            """
+            SELECT start_date::text AS start_date, end_date::text AS end_date
+            FROM leave_requests
+            WHERE doctor_id = %s AND status = 'Approved' AND %s BETWEEN start_date AND end_date
+            LIMIT 1
+            """,
+            (doc_id, existing["appointment_date"]),
+        )
+        lv = cur.fetchone()
+        if lv:
+            return jsonify({"error": f"Doctor is on approved leave ({lv['start_date']} to {lv['end_date']}). Please choose another specialist."}), 400
         token_num = existing["token_number"]
         if token_num is None:
             token_num = next_token_for_date(cur, existing["appointment_date"])
@@ -1433,6 +1560,8 @@ def dashboard():
     pending_routes = cur.fetchone()["count"]
     cur.execute("SELECT COUNT(*) AS count FROM users WHERE status = 'Pending'")
     pending_apps = cur.fetchone()["count"]
+    cur.execute("SELECT COUNT(*) AS count FROM leave_requests WHERE status = 'Pending'")
+    pending_leaves = cur.fetchone()["count"]
     cur.execute("SELECT COUNT(*) AS count FROM emergency_queue")
     emergency_count = cur.fetchone()["count"]
     cur.execute("SELECT COALESCE(SUM(fee), 0)::float AS total FROM appointments WHERE paid = TRUE")
@@ -1452,6 +1581,7 @@ def dashboard():
         "doctors_count": doctors_count,
         "pending_routes": pending_routes,
         "pending_apps": pending_apps,
+        "pending_leaves": pending_leaves,
         "emergency_count": emergency_count,
         "total_revenue": total_revenue,
         "billing_split": {"paid": billing_split["paid_count"], "unpaid": billing_split["unpaid_count"]},

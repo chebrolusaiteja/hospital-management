@@ -3,6 +3,7 @@
 
 {% block sidebar %}
 <button class="nav-btn active" data-panel="my-appts">My Appointments</button>
+<button class="nav-btn" data-panel="leave">Request Leave</button>
 <button class="nav-btn" data-panel="emergency">Emergency Queue</button>
 {% endblock %}
 
@@ -39,6 +40,26 @@
     <table>
       <thead><tr><th>Token</th><th>Patient</th><th>Age/Gender</th><th>Disease</th><th>Date</th><th>Notes</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody id="doc-appts-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<section id="panel-leave" class="panel">
+  <div class="card">
+    <h3>Request Leave</h3>
+    <p class="muted">Submit your leave dates to Admin. Once approved, Receptionist will see your leave status and route patients to available specialists.</p>
+    <form id="doc-leave-form" class="form-row">
+      <input type="date" id="dlv-start" aria-label="From date" required />
+      <input type="date" id="dlv-end" aria-label="To date" required />
+      <input type="text" id="dlv-reason" placeholder="Reason for leave" style="flex:1; min-width:220px;" required />
+      <button type="submit" class="btn primary">Submit Leave Request</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>My Leave Requests</h3>
+    <table>
+      <thead><tr><th>ID</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
+      <tbody id="doc-leaves-body"></tbody>
     </table>
   </div>
 </section>
@@ -184,6 +205,27 @@
     loadDoctorPortal();
   };
 
+  async function loadDocLeaves() {
+    const rows = await api("/api/leaves");
+    $("#doc-leaves-body").innerHTML = rows.map((l) => `
+      <tr><td>${l.id}</td><td>${l.start_date}</td><td>${l.end_date}</td><td>${esc(l.reason)}</td><td>${statusBadge(l.status)}</td></tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No leave requests submitted.</td></tr>`;
+  }
+
+  $("#doc-leave-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/leaves", {
+        method: "POST",
+        body: JSON.stringify({ start_date: $("#dlv-start").value, end_date: $("#dlv-end").value, reason: $("#dlv-reason").value }),
+      });
+      e.target.reset();
+      toast("Leave request sent to Admin");
+      loadDocLeaves();
+    } catch (err) { toast(err.message, true); }
+  };
+
   loadDoctorPortal();
+  loadDocLeaves();
 </script>
 {% endblock %}

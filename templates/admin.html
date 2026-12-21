@@ -8,6 +8,7 @@
 <button class="nav-btn active" data-panel="overview">Overview</button>
 <button class="nav-btn" data-panel="daily-logs">Daily Treatment Log</button>
 <button class="nav-btn" data-panel="approvals">Staff Approvals <span id="badge-apps" class="badge warn">0</span></button>
+<button class="nav-btn" data-panel="leaves">Leave Requests <span id="badge-leaves" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="beds">Beds &amp; Wards</button>
 <button class="nav-btn" data-panel="doctors">Doctors</button>
 <button class="nav-btn" data-panel="patients">Patients</button>
@@ -47,6 +48,17 @@
     <table>
       <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Specialization</th><th>License</th><th>Phone</th><th>Username</th><th>Decision</th></tr></thead>
       <tbody id="apps-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Leave Requests -->
+<section id="panel-leaves" class="panel">
+  <div class="card">
+    <h3>Doctor &amp; Receptionist Leave Requests</h3>
+    <table>
+      <thead><tr><th>ID</th><th>Staff Name</th><th>Role</th><th>Post / Dept</th><th>From</th><th>To</th><th>Reason</th><th>Status</th><th>Decision</th></tr></thead>
+      <tbody id="admin-leaves-body"></tbody>
     </table>
   </div>
 </section>
@@ -177,6 +189,7 @@
     $("#st-beds").textContent = d.occupied_beds;
     $("#st-emergencies").textContent = d.emergency_count;
     $("#badge-apps").textContent = d.pending_apps;
+    $("#badge-leaves").textContent = d.pending_leaves || 0;
     if (chartPatients) chartPatients.destroy();
     chartPatients = new Chart($("#chart-patients"), {
       type: "bar",
@@ -429,9 +442,36 @@
   $("#d-search").oninput = loadDoctors;
   $("#p-search").oninput = loadPatients;
 
+  async function loadLeaves() {
+    const rows = await api("/api/admin/leaves");
+    $("#admin-leaves-body").innerHTML = rows.map((l) => `
+      <tr>
+        <td>${l.id}</td>
+        <td>${esc(l.staff_name)}</td>
+        <td><span class="badge">${esc(l.role)}</span></td>
+        <td>${esc(l.specialization || "—")}</td>
+        <td>${l.start_date}</td>
+        <td>${l.end_date}</td>
+        <td>${esc(l.reason)}</td>
+        <td>${statusBadge(l.status)}</td>
+        <td class="form-row">
+          ${l.status === "Pending"
+            ? `<button class="btn success" onclick="decideLeave(${l.id}, 'Approved')">Approve</button><button class="btn danger" onclick="decideLeave(${l.id}, 'Rejected')">Reject</button>`
+            : "—"}
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="9" class="muted">No leave requests yet.</td></tr>`;
+  }
+
+  window.decideLeave = async (lid, decision) => {
+    await api(`/api/admin/leaves/${lid}/decision`, { method: "POST", body: JSON.stringify({ decision }) });
+    toast(`Leave ${decision}`);
+    loadAll();
+  };
+
   async function loadAll() {
     await Promise.all([loadDoctors(), loadPatients()]);
-    await Promise.all([loadOverview(), loadApps(), loadBeds(), loadAudit(), loadDailyLogs(), loadReceptionists()]);
+    await Promise.all([loadOverview(), loadApps(), loadLeaves(), loadBeds(), loadAudit(), loadDailyLogs(), loadReceptionists()]);
   }
   loadAll();
 </script>

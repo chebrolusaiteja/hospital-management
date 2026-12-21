@@ -6,7 +6,8 @@
 <button class="nav-btn" data-panel="walkin">Quick Walk-In</button>
 <button class="nav-btn" data-panel="routing">Routing &amp; Billing</button>
 <button class="nav-btn" data-panel="patients">Patients</button>
-<button class="nav-btn" data-panel="docboard">Doctor Availability</button>
+<button class="nav-btn" data-panel="docboard">Doctors by Department</button>
+<button class="nav-btn" data-panel="leave">Request Leave</button>
 {% endblock %}
 
 {% block content %}
@@ -85,10 +86,28 @@
 
 <section id="panel-docboard" class="panel">
   <div class="card">
-    <h3>Live Doctor Availability Board</h3>
+    <h3>Doctors Separated by Department / Post</h3>
+    <p class="muted">Doctors are grouped by their medical specialization so you can quickly find an available specialist when routing or rerouting patients.</p>
+    <div id="rec-docs-grouped"></div>
+  </div>
+</section>
+
+<section id="panel-leave" class="panel">
+  <div class="card">
+    <h3>Request Leave</h3>
+    <p class="muted">Submit your leave dates to Admin for approval.</p>
+    <form id="rec-leave-form" class="form-row">
+      <input type="date" id="rlv-start" aria-label="From date" required />
+      <input type="date" id="rlv-end" aria-label="To date" required />
+      <input type="text" id="rlv-reason" placeholder="Reason for leave" style="flex:1; min-width:220px;" required />
+      <button type="submit" class="btn primary">Submit Leave Request</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>My Leave Requests</h3>
     <table>
-      <thead><tr><th>ID</th><th>Doctor</th><th>Specialization</th><th>Phone</th><th>Status</th></tr></thead>
-      <tbody id="rec-docs-body"></tbody>
+      <thead><tr><th>ID</th><th>From</th><th>To</th><th>Reason</th><th>Status</th></tr></thead>
+      <tbody id="rec-leaves-body"></tbody>
     </table>
   </div>
 </section>
@@ -96,14 +115,56 @@
 
 {% block scripts %}
 <script>
+  function groupDoctorsBySpec(docsList) {
+    const groups = {};
+    for (const d of docsList) {
+      const spec = d.specialization || "General Medicine";
+      if (!groups[spec]) groups[spec] = [];
+      groups[spec].push(d);
+    }
+    return groups;
+  }
+
+  function buildGroupedDocOptions(docsList, onlyAvailable = false) {
+    const groups = groupDoctorsBySpec(docsList);
+    return Object.entries(groups).map(([spec, list]) => {
+      const items = onlyAvailable ? list.filter((d) => d.available && !d.on_leave) : list;
+      if (!items.length) return "";
+      const opts = items.map((d) => {
+        const disabled = (!d.available || d.on_leave) ? "disabled" : "";
+        const tag = d.on_leave ? ` [On Leave: ${d.leave_start} to ${d.leave_end}]` : (d.available ? "" : " [Unavailable]");
+        return `<option value="${d.id}" ${disabled}>${esc(d.name)} — ${esc(spec)}${tag}</option>`;
+      }).join("");
+      return `<optgroup label="${esc(spec)}">${opts}</optgroup>`;
+    }).join("");
+  }
+
   async function loadReceptionist() {
     const docsList = await api("/api/doctors");
-    const docOpts = docsList.map((d) => `<option value="${d.id}" ${d.available ? "" : "disabled"}>${esc(d.name)} (${esc(d.specialization)})${d.available ? "" : " [Unavailable]"}</option>`).join("");
-    $("#rb-doctor").innerHTML = docsList.filter((d) => d.available).map((d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.specialization)})</option>`).join("");
-    $("#rec-docs-body").innerHTML = docsList.map((d) => `
-      <tr><td>${d.id}</td><td>${esc(d.name)}</td><td>${esc(d.specialization)}</td><td>${esc(d.phone || "")}</td>
-      <td><span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span></td></tr>
-    `).join("");
+    const docOpts = buildGroupedDocOptions(docsList, false);
+    $("#rb-doctor").innerHTML = buildGroupedDocOptions(docsList, true);
+    const groups = groupDoctorsBySpec(docsList);
+    $("#rec-docs-grouped").innerHTML = Object.entries(groups).map(([spec, list]) => `
+      <div style="margin-bottom:20px;">
+        <h4 style="margin:0 0 8px; padding-bottom:6px; border-bottom:1px solid var(--border);">${esc(spec)} (${list.length})</h4>
+        <table>
+          <thead><tr><th>ID</th><th>Doctor</th><th>Post</th><th>Phone</th><th>Status</th></tr></thead>
+          <tbody>
+            ${list.map((d) => `
+              <tr>
+                <td>${d.id}</td>
+                <td><strong>${esc(d.name)}</strong></td>
+                <td>${esc(d.specialization)}</td>
+                <td>${esc(d.phone || "")}</td>
+                <td>${d.on_leave
+                  ? `<span class="badge warn">On Leave (${d.leave_start} to ${d.leave_end})</span>`
+                  : `<span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span>`}</td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+    `).join("") || `<p class="muted">No doctors registered yet.</p>`;
 
     const appts = await api("/api/appointments");
     $("#rec-appts-body").innerHTML = appts.map((a) => `
@@ -175,9 +236,11 @@
   };
 
   window.routeAppt = async (id) => {
-    const res = await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rd-${id}`).value }) });
-    toast(`Approved and routed to doctor (Token #${res.token_number})`);
-    loadReceptionist();
+    try {
+      const res = await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rd-${id}`).value }) });
+      toast(`Approved and routed to doctor (Token #${res.token_number})`);
+      loadReceptionist();
+    } catch (err) { toast(err.message, true); }
   };
   window.cancelApptRec = async (id) => {
     if (!confirm("Cancel this appointment?")) return;
@@ -210,6 +273,27 @@
   };
   $("#opd-deq").onclick = async () => renderQueueReport("queue", await api("/api/queues/opd", { method: "POST", body: JSON.stringify({ action: "dequeue" }) }), $("#opd-out"));
 
+  async function loadRecLeaves() {
+    const rows = await api("/api/leaves");
+    $("#rec-leaves-body").innerHTML = rows.map((l) => `
+      <tr><td>${l.id}</td><td>${l.start_date}</td><td>${l.end_date}</td><td>${esc(l.reason)}</td><td>${statusBadge(l.status)}</td></tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No leave requests submitted.</td></tr>`;
+  }
+
+  $("#rec-leave-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/leaves", {
+        method: "POST",
+        body: JSON.stringify({ start_date: $("#rlv-start").value, end_date: $("#rlv-end").value, reason: $("#rlv-reason").value }),
+      });
+      e.target.reset();
+      toast("Leave request sent to Admin");
+      loadRecLeaves();
+    } catch (err) { toast(err.message, true); }
+  };
+
   loadReceptionist();
+  loadRecLeaves();
 </script>
 {% endblock %}
