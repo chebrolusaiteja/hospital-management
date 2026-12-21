@@ -16,8 +16,8 @@
     </div>
     <div class="form-row">
       <select id="doc-filter">
+        <option value="today" selected>Today</option>
         <option value="all">All Appointments</option>
-        <option value="today">Today</option>
         <option value="In Checkup">In Checkup</option>
         <option value="Assigned">Assigned</option>
         <option value="Completed">Completed</option>
@@ -117,6 +117,7 @@
     $("#cur-checkup").innerHTML = cur
       ? `<p>${cur.token_number ? `<span class="badge ok">Token #${cur.token_number}</span> ` : ""}<strong>${esc(cur.patient_name)}</strong> (${cur.age} yrs, ${esc(cur.gender)})</p>
          <p class="muted">Concern: ${esc(cur.disease)}${cur.notes ? " | " + esc(cur.notes) : ""}</p>
+         ${cur.vitals ? `<p class="muted"><strong>Vitals:</strong> ${esc(cur.vitals)}</p>` : ""}
          <div class="form-row">
            <button class="btn primary" onclick="openClinical(${cur.id}, '${esc(cur.patient_name)}')">Add Rx / Notes</button>
            <button class="btn success" onclick="completeAndNext(${cur.id})">Complete Checkup and Call Next</button>
@@ -138,9 +139,21 @@
     } catch (err) { toast(err.message, true); }
   };
 
+  window.applyRxPreset = (diag, rx, lab) => {
+    $("#cl-diag").value = diag;
+    $("#cl-rx").value = rx;
+    if (lab) $("#cl-lab").value = lab;
+  };
+
   window.openClinical = (aid, pname) => {
     const cur = allDocAppts.find((x) => x.id === aid) || {};
     openModal(`Diagnosis, Rx & Lab Results — ${pname}`, `
+      <div class="form-row" style="margin-bottom:10px; flex-wrap:wrap;">
+        <span class="muted" style="font-size:12px;">Quick Rx:</span>
+        <button type="button" class="btn" onclick="applyRxPreset('Viral Fever', 'Paracetamol 500mg TID x 3 days, Hydration & Rest', 'CBC')">Viral Fever</button>
+        <button type="button" class="btn" onclick="applyRxPreset('Upper Respiratory Tract Infection', 'Azithromycin 500mg OD x 3 days, Cetirizine 10mg HS', '')">Cough / Cold</button>
+        <button type="button" class="btn" onclick="applyRxPreset('Hypertension Follow-up', 'Amlodipine 5mg OD, Low-salt diet, Monitor BP daily', 'Lipid Profile')">BP Follow-up</button>
+      </div>
       <form id="clin-form" class="modal-form">
         <input id="cl-diag" value="${esc(cur.diagnosis || "")}" placeholder="Diagnosis (e.g. Viral Fever)" required />
         <textarea id="cl-rx" rows="3" placeholder="Prescription (medicines, dosage, duration)" required>${esc(cur.prescription || "")}</textarea>

@@ -46,12 +46,14 @@
       <input type="text" id="wk-disease" placeholder="Symptoms / Disease" required />
       <input type="text" id="wk-phone" placeholder="Phone" />
       <input type="email" id="wk-email" placeholder="Email (optional, sends portal setup link)" />
+      <select id="wk-doctor" aria-label="Optional doctor assignment"></select>
       <button type="submit" class="btn primary">Check In &amp; Issue Token</button>
     </form>
   </div>
 </section>
 
 <section id="panel-routing" class="panel">
+  <div id="rec-leave-alert" class="card hidden" style="border-left:4px solid var(--warn);"></div>
   <div class="card">
     <h3>Book Appointment</h3>
     <form id="rec-book-form" class="form-row">
@@ -63,7 +65,17 @@
     </form>
   </div>
   <div class="card">
-    <h3>Approve, Assign Token &amp; Route Appointments</h3>
+    <div class="row-between" style="flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+      <h3 style="margin:0;">Approve, Assign Token &amp; Route Appointments</h3>
+      <div class="form-row" style="flex-wrap:wrap;">
+        <button type="button" class="btn primary" onclick="setRecFilter('all', this)">All</button>
+        <button type="button" class="btn" onclick="setRecFilter('pending', this)">Pending Approval</button>
+        <button type="button" class="btn" onclick="setRecFilter('assigned', this)">Assigned</button>
+        <button type="button" class="btn" onclick="setRecFilter('unpaid', this)">Unpaid</button>
+        <button type="button" class="btn" onclick="setRecFilter('today', this)">Today</button>
+        <input type="search" id="ra-search" placeholder="Search patient, doctor..." />
+      </div>
+    </div>
     <table>
       <thead><tr><th>ID</th><th>Token</th><th>Patient &amp; Details</th><th>Doctor</th><th>Date</th><th>Status</th><th>Billing</th><th>Route / Pay</th></tr></thead>
       <tbody id="rec-appts-body"></tbody>
@@ -139,10 +151,57 @@
     }).join("");
   }
 
+  let recDocsCache = [];
+  let recApptsCache = [];
+  let recApptFilter = "all";
+
+  function renderRecAppts() {
+    const docOpts = buildGroupedDocOptions(recDocsCache, false);
+    const q = ($("#ra-search")?.value || "").trim().toLowerCase();
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const rows = recApptsCache.filter((a) => {
+      if (recApptFilter === "pending" && a.status !== "Pending Routing") return false;
+      if (recApptFilter === "assigned" && a.status !== "Assigned" && a.status !== "In Checkup") return false;
+      if (recApptFilter === "unpaid" && a.paid) return false;
+      if (recApptFilter === "today" && a.appointment_date !== todayStr) return false;
+      if (q && !`${a.patient_name} ${a.doctor_name} ${a.disease || ""}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    $("#rec-appts-body").innerHTML = rows.map((a) => `
+      <tr>
+        <td>${a.id}</td>
+        <td>${a.token_number ? `<span class="badge ok">#${a.token_number}</span>` : `<span class="badge warn">Pending</span>`}</td>
+        <td>
+          <strong>${esc(a.patient_name)}</strong> (${a.patient_age || "—"} yrs, ${esc(a.patient_gender || "—")})
+          <br/><span class="muted">${esc(a.disease || "")}${a.notes ? " · " + esc(a.notes) : ""}${a.patient_phone ? " · " + esc(a.patient_phone) : ""}</span>
+          ${a.vitals ? `<br/><span class="badge">Vitals: ${esc(a.vitals)}</span>` : ""}
+        </td>
+        <td>${esc(a.doctor_name)}${a.doctor_on_leave ? '<br/><span class="badge warn">On Leave!</span>' : ""}</td><td>${a.appointment_date}</td>
+        <td>${statusBadge(a.status)}</td>
+        <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
+        <td class="form-row">
+          <select id="rd-${a.id}" aria-label="Route doctor for appointment ${a.id}">${docOpts}</select>
+          <button class="btn primary" onclick="routeAppt(${a.id})">${a.token_number ? "Reassign" : "Approve & Route"}</button>
+          <button class="btn" onclick="openVitalsModal(${a.id}, '${esc(a.patient_name)}', '${esc(a.vitals || "")}')">Vitals</button>
+          ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
+          ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptRec(${a.id})">Cancel</button>` : ""}
+        </td>
+      </tr>
+    `).join("") || `<tr><td colspan="8" class="muted">No matching appointments.</td></tr>`;
+  }
+
+  window.setRecFilter = (f, btn) => {
+    recApptFilter = f;
+    btn.parentElement.querySelectorAll("button").forEach((b) => b.classList.remove("primary"));
+    btn.classList.add("primary");
+    renderRecAppts();
+  };
+
   async function loadReceptionist() {
     const docsList = await api("/api/doctors");
-    const docOpts = buildGroupedDocOptions(docsList, false);
+    recDocsCache = docsList;
     $("#rb-doctor").innerHTML = buildGroupedDocOptions(docsList, true);
+    $("#wk-doctor").innerHTML = `<option value="">-- OPD Queue Only (Assign Later) --</option>` + buildGroupedDocOptions(docsList, true);
     const groups = groupDoctorsBySpec(docsList);
     $("#rec-docs-grouped").innerHTML = Object.entries(groups).map(([spec, list]) => `
       <div style="margin-bottom:20px;">
@@ -166,26 +225,30 @@
       </div>
     `).join("") || `<p class="muted">No doctors registered yet.</p>`;
 
-    const appts = await api("/api/appointments");
-    $("#rec-appts-body").innerHTML = appts.map((a) => `
-      <tr>
-        <td>${a.id}</td>
-        <td>${a.token_number ? `<span class="badge ok">#${a.token_number}</span>` : `<span class="badge warn">Pending</span>`}</td>
-        <td>
-          <strong>${esc(a.patient_name)}</strong> (${a.patient_age || "—"} yrs, ${esc(a.patient_gender || "—")})
-          <br/><span class="muted">${esc(a.disease || "")}${a.notes ? " · " + esc(a.notes) : ""}${a.patient_phone ? " · " + esc(a.patient_phone) : ""}</span>
-        </td>
-        <td>${esc(a.doctor_name)}</td><td>${a.appointment_date}</td>
-        <td>${statusBadge(a.status)}</td>
-        <td>$${Number(a.fee || 50).toFixed(2)} ${a.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
-        <td class="form-row">
-          <select id="rd-${a.id}" aria-label="Route doctor for appointment ${a.id}">${docOpts}</select>
-          <button class="btn primary" onclick="routeAppt(${a.id})">${a.token_number ? "Reassign" : "Approve & Route"}</button>
-          ${!a.paid ? `<button class="btn success" onclick="openPayModal(${a.id}, loadReceptionist)">Pay</button>` : ""}
-          ${(a.status !== "Completed" && a.status !== "Cancelled") ? `<button class="btn danger" onclick="cancelApptRec(${a.id})">Cancel</button>` : ""}
-        </td>
-      </tr>
-    `).join("");
+    recApptsCache = await api("/api/appointments");
+    const affected = recApptsCache.filter((a) => a.doctor_on_leave);
+    if (affected.length) {
+      $("#rec-leave-alert").classList.remove("hidden");
+      $("#rec-leave-alert").innerHTML = `
+        <strong>Leave Reroute Needed (${affected.length} appointment(s)):</strong>
+        <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+          ${affected.map((a) => {
+            const sameSpec = docsList.filter((d) => d.specialization === a.doctor_specialization && d.available && !d.on_leave);
+            const opts = (sameSpec.length ? sameSpec : docsList.filter((d) => d.available && !d.on_leave))
+              .map((d) => `<option value="${d.id}">${esc(d.name)} — ${esc(d.specialization)}</option>`).join("");
+            return `<div class="row-between" style="flex-wrap:wrap; gap:8px;">
+              <span>Token #${a.token_number || a.id} · <strong>${esc(a.patient_name)}</strong> (${a.appointment_date}) — ${esc(a.doctor_name)} on leave</span>
+              <span class="form-row">
+                <select id="lr-${a.id}">${opts}</select>
+                <button class="btn primary" onclick="quickReroute(${a.id})">Reroute</button>
+              </span>
+            </div>`;
+          }).join("")}
+        </div>`;
+    } else {
+      $("#rec-leave-alert").classList.add("hidden");
+    }
+    renderRecAppts();
 
     renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
     renderQueueReport("queue", await api("/api/queues/opd"), $("#opd-out"));
@@ -249,14 +312,48 @@
     loadReceptionist();
   };
 
+  window.quickReroute = async (id) => {
+    try {
+      const res = await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#lr-${id}`).value }) });
+      toast(`Rerouted! Token #${res.token_number} preserved.`);
+      loadReceptionist();
+    } catch (err) { toast(err.message, true); }
+  };
+
+  window.openVitalsModal = (aid, pname, curVitals) => {
+    openModal(`Pre-Checkup Vitals — ${pname}`, `
+      <form id="vit-form" class="modal-form">
+        <input id="vit-val" value="${esc(curVitals)}" placeholder="e.g. BP 120/80, Temp 98.6F, Pulse 76, Wt 68kg" required />
+        <button type="submit" class="btn primary">Save Vitals</button>
+      </form>
+    `);
+    $("#vit-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/appointments/${aid}/vitals`, { method: "PATCH", body: JSON.stringify({ vitals: $("#vit-val").value }) });
+      $("#modal-overlay").classList.add("hidden");
+      toast("Vitals recorded");
+      loadReceptionist();
+    };
+  };
+
+  $("#ra-search").oninput = renderRecAppts;
+
   $("#walkin-form").onsubmit = async (e) => {
     e.preventDefault();
     const res = await api("/api/receptionist/walkin", {
       method: "POST",
-      body: JSON.stringify({ name: $("#wk-name").value, age: $("#wk-age").value, gender: $("#wk-gender").value, disease: $("#wk-disease").value, phone: $("#wk-phone").value, email: $("#wk-email").value }),
+      body: JSON.stringify({
+        name: $("#wk-name").value,
+        age: $("#wk-age").value,
+        gender: $("#wk-gender").value,
+        disease: $("#wk-disease").value,
+        phone: $("#wk-phone").value,
+        email: $("#wk-email").value,
+        doctor_id: $("#wk-doctor").value || null,
+      }),
     });
     e.target.reset();
-    toast(`Checked in! Issued OPD Token #${res.token}`);
+    toast(res.appointment ? `Checked in! OPD #${res.token} + Doctor Token #${res.appointment.token_number}` : `Checked in! Issued OPD Token #${res.token}`);
     loadReceptionist();
   };
 

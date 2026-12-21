@@ -223,6 +223,7 @@ def init_db():
         ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(160);
         ALTER TABLE users ADD COLUMN IF NOT EXISTS patient_id INT REFERENCES patients(id) ON DELETE SET NULL;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS doctor_id INT REFERENCES doctors(id) ON DELETE SET NULL;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
 
         CREATE TABLE IF NOT EXISTS password_resets (
             id SERIAL PRIMARY KEY,
@@ -459,12 +460,14 @@ def login():
     password = d.get("password", "")
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("SELECT id, username, password_hash, role, status, full_name, patient_id, doctor_id FROM users WHERE username = %s OR LOWER(email) = LOWER(%s)", (username, username))
+    cur.execute("SELECT id, username, password_hash, role, status, full_name, patient_id, doctor_id, COALESCE(is_active, TRUE) AS is_active FROM users WHERE username = %s OR LOWER(email) = LOWER(%s)", (username, username))
     user = cur.fetchone()
     cur.close()
     conn.close()
     if not user or not check_password_hash(user["password_hash"], password):
         return jsonify({"error": "Invalid username or password"}), 401
+    if not user["is_active"]:
+        return jsonify({"error": "Your account has been deactivated. Contact Admin."}), 403
     if user["status"] == "Pending":
         return jsonify({"error": "Your account is awaiting Admin approval"}), 403
     if user["status"] == "Rejected":
@@ -771,7 +774,7 @@ def list_receptionists():
 
     conn = get_db()
     cur = conn.cursor()
-    cur.execute("SELECT id, username, full_name, phone, status FROM users WHERE role = 'Receptionist' ORDER BY id DESC")
+    cur.execute("SELECT id, username, full_name, phone, status, COALESCE(is_active, TRUE) AS is_active FROM users WHERE role = 'Receptionist' ORDER BY id DESC")
     rows = cur.fetchall()
     cur.close()
     conn.close()
@@ -793,6 +796,23 @@ def reset_user_password(uid):
             return jsonify({"error": "User not found"}), 404
         log_audit(cur, session["user"]["username"], f"Reset password for {row['username']}")
     return jsonify({"ok": True, "username": row["username"]})
+
+
+@app.route("/api/admin/users/<int:uid>/toggle-active", methods=["POST"])
+@login_required(roles=["Admin"])
+def toggle_user_active(uid):
+    if uid == session["user"]["id"]:
+        return jsonify({"error": "Cannot deactivate your own account"}), 400
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            "UPDATE users SET is_active = NOT COALESCE(is_active, TRUE) WHERE id = %s RETURNING id, username, COALESCE(is_active, TRUE) AS is_active",
+            (uid,),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "User not found"}), 404
+        log_audit(cur, session["user"]["username"], f"{'Activated' if row['is_active'] else 'Deactivated'} user {row['username']}")
+    return jsonify(row)
 
 
 @app.route("/api/admin/beds", methods=["GET", "POST"])
@@ -947,11 +967,17 @@ def admin_leaves():
     with db_cursor() as (conn, cur):
         cur.execute(
             """
-            SELECT id, user_id, doctor_id, role, staff_name, specialization,
-                   start_date::text AS start_date, end_date::text AS end_date, reason, status,
-                   to_char(created_at, 'YYYY-MM-DD HH24:MI') AS requested_at
-            FROM leave_requests
-            ORDER BY CASE WHEN status = 'Pending' THEN 0 ELSE 1 END, id DESC
+            SELECT l.id, l.user_id, l.doctor_id, l.role, l.staff_name, l.specialization,
+                   l.start_date::text AS start_date, l.end_date::text AS end_date, l.reason, l.status,
+                   to_char(l.created_at, 'YYYY-MM-DD HH24:MI') AS requested_at,
+                   CASE WHEN l.doctor_id IS NOT NULL THEN (
+                       SELECT COUNT(*) FROM appointments a
+                       WHERE a.doctor_id = l.doctor_id
+                         AND a.status IN ('Assigned', 'In Checkup')
+                         AND a.appointment_date BETWEEN l.start_date AND l.end_date
+                   ) ELSE 0 END AS affected_count
+            FROM leave_requests l
+            ORDER BY CASE WHEN l.status = 'Pending' THEN 0 ELSE 1 END, l.id DESC
             """
         )
         rows = cur.fetchall()
@@ -1122,7 +1148,7 @@ def doctors():
     cur = conn.cursor()
     q = f"%{request.args.get('q', '').strip()}%"
     cur.execute("""
-        SELECT d.*, u.id AS user_id,
+        SELECT d.*, u.id AS user_id, COALESCE(u.is_active, TRUE) AS is_active,
                (lv.id IS NOT NULL) AS on_leave,
                lv.start_date::text AS leave_start,
                lv.end_date::text AS leave_end
@@ -1198,10 +1224,21 @@ def appointments():
     offset = max(int(request.args.get("offset", 0)), 0)
     sql = """
         SELECT a.*, p.name AS patient_name, p.age AS patient_age, p.gender AS patient_gender,
-               p.phone AS patient_phone, p.disease, COALESCE(d.name, 'Unassigned') AS doctor_name
+               p.phone AS patient_phone, p.disease, COALESCE(d.name, 'Unassigned') AS doctor_name,
+               COALESCE(d.specialization, '') AS doctor_specialization,
+               (lv.id IS NOT NULL AND a.status IN ('Assigned', 'In Checkup')) AS doctor_on_leave,
+               lv.start_date::text AS leave_start, lv.end_date::text AS leave_end
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
         LEFT JOIN doctors d ON a.doctor_id = d.id
+        LEFT JOIN LATERAL (
+            SELECT id, start_date, end_date
+            FROM leave_requests
+            WHERE doctor_id = a.doctor_id
+              AND status = 'Approved'
+              AND a.appointment_date BETWEEN start_date AND end_date
+            LIMIT 1
+        ) lv ON TRUE
         WHERE (p.name ILIKE %s OR COALESCE(d.name, '') ILIKE %s OR p.disease ILIKE %s)
     """
     if today_only:
@@ -1245,6 +1282,19 @@ def route_appointment(aid):
         )
         row = cur.fetchone()
         log_audit(cur, session["user"]["username"], f"Approved & routed appointment #{aid} (Token #{token_num}) to doctor #{doc_id}")
+    return jsonify(row)
+
+
+@app.route("/api/appointments/<int:aid>/vitals", methods=["PATCH"])
+@login_required(roles=["Admin", "Doctor", "Receptionist"])
+def update_vitals(aid):
+    d = request.get_json(force=True)
+    vitals = (d.get("vitals") or "").strip()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("UPDATE appointments SET vitals = %s WHERE id = %s RETURNING *", (vitals, aid))
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Appointment not found"}), 404
     return jsonify(row)
 
 
@@ -1422,7 +1472,15 @@ def patient_me():
     cur.execute("SELECT * FROM patients WHERE id = %s", (pid,))
     patient = cur.fetchone()
     cur.execute("""
-        SELECT a.*, COALESCE(d.name, 'Awaiting Receptionist Approval') AS doctor_name, COALESCE(d.specialization, '—') AS specialization
+        SELECT a.*, COALESCE(d.name, 'Awaiting Receptionist Approval') AS doctor_name,
+               COALESCE(d.specialization, '—') AS specialization,
+               EXISTS(
+                   SELECT 1 FROM leave_requests lv
+                   WHERE lv.doctor_id = a.doctor_id
+                     AND lv.status = 'Approved'
+                     AND a.status IN ('Assigned', 'In Checkup')
+                     AND a.appointment_date BETWEEN lv.start_date AND lv.end_date
+               ) AS doctor_on_leave
         FROM appointments a
         LEFT JOIN doctors d ON a.doctor_id = d.id
         WHERE a.patient_id = %s
@@ -1542,8 +1600,18 @@ def walkin_checkin():
         cur.execute("DELETE FROM opd_queue")
         for item in res["result"]:
             cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
+        appt_row = None
+        if d.get("doctor_id"):
+            doc_id = int(d["doctor_id"])
+            today_str = datetime.utcnow().strftime("%Y-%m-%d")
+            appt_tok = next_token_for_date(cur, today_str)
+            cur.execute(
+                "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, token_number, approved_at) VALUES (%s, %s, %s, 'Assigned', %s, %s, NOW()) RETURNING *",
+                (patient["id"], doc_id, today_str, f"Walk-in: {d['disease']}", appt_tok),
+            )
+            appt_row = cur.fetchone()
         log_audit(cur, session["user"]["username"], f"Walk-in check-in + OPD Token #{next_token} for {name}")
-    return jsonify({"patient": patient, "token": next_token, "opd": res}), 201
+    return jsonify({"patient": patient, "token": next_token, "opd": res, "appointment": appt_row}), 201
 
 
 # ---------- Dashboard & C Queues ----------
