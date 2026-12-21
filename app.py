@@ -266,6 +266,9 @@ def init_db():
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS token_number INT;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS priority VARCHAR(16) DEFAULT 'Normal';
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS icu_requested BOOLEAN DEFAULT FALSE;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS icu_reason TEXT;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS icu_requested_at TIMESTAMP;
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -863,6 +866,97 @@ def list_beds():
     return jsonify(rows)
 
 
+@app.route("/api/icu/status", methods=["GET"])
+@login_required(roles=["Admin", "Doctor", "Receptionist"])
+def icu_status():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT COUNT(*) AS total,
+                   COALESCE(SUM(CASE WHEN status = 'Available' THEN 1 ELSE 0 END), 0) AS free_count
+            FROM beds WHERE ward = 'ICU'
+            """
+        )
+        counts = cur.fetchone()
+        cur.execute("SELECT id, bed_number FROM beds WHERE ward = 'ICU' AND status = 'Available' ORDER BY id ASC")
+        avail_beds = cur.fetchall()
+        cur.execute(
+            """
+            SELECT a.id AS appointment_id, a.patient_id, p.name AS patient_name, p.age, p.gender,
+                   a.vitals, a.icu_reason, to_char(a.icu_requested_at, 'YYYY-MM-DD HH24:MI') AS requested_at,
+                   COALESCE(d.name, 'Unassigned') AS doctor_name
+            FROM appointments a
+            JOIN patients p ON a.patient_id = p.id
+            LEFT JOIN doctors d ON a.doctor_id = d.id
+            WHERE a.icu_requested = TRUE
+            ORDER BY a.icu_requested_at ASC NULLS LAST, a.id ASC
+            """
+        )
+        reqs = cur.fetchall()
+    return jsonify({
+        "icu_total": counts["total"],
+        "icu_free": counts["free_count"],
+        "available_icu_beds": avail_beds,
+        "requests": reqs,
+    })
+
+
+@app.route("/api/doctor/appointments/<int:aid>/request-icu", methods=["POST"])
+@login_required(roles=["Admin", "Doctor", "Receptionist"])
+def request_icu_shift(aid):
+    d = request.get_json(silent=True) or {}
+    reason = (d.get("reason") or "Critical condition — requires ICU monitoring").strip()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            """
+            UPDATE appointments
+            SET icu_requested = TRUE, icu_reason = %s, icu_requested_at = NOW(), priority = 'Serious'
+            WHERE id = %s
+            RETURNING id, patient_id, icu_requested, icu_reason
+            """,
+            (reason, aid),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Appointment not found"}), 404
+        log_audit(cur, session["user"]["username"], f"Requested ICU shift for appointment #{aid}: {reason}")
+    return jsonify(row)
+
+
+@app.route("/api/icu/assign", methods=["POST"])
+@login_required(roles=["Admin", "Receptionist"])
+def assign_icu_bed():
+    d = request.get_json(force=True)
+    aid = int(d["appointment_id"])
+    bid = int(d["bed_id"])
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("SELECT id, patient_id FROM appointments WHERE id = %s", (aid,))
+        appt = cur.fetchone()
+        if not appt:
+            return jsonify({"error": "Appointment not found"}), 404
+        cur.execute("SELECT id, ward, bed_number, status FROM beds WHERE id = %s", (bid,))
+        bed = cur.fetchone()
+        if not bed or bed["ward"] != "ICU" or bed["status"] != "Available":
+            return jsonify({"error": "Selected ICU bed is not available"}), 400
+        cur.execute("UPDATE beds SET patient_id = NULL, status = 'Available' WHERE patient_id = %s", (appt["patient_id"],))
+        cur.execute("UPDATE beds SET patient_id = %s, status = 'Occupied' WHERE id = %s", (appt["patient_id"], bid))
+        cur.execute("UPDATE appointments SET icu_requested = FALSE WHERE id = %s", (aid,))
+        log_audit(cur, session["user"]["username"], f"Shifted patient #{appt['patient_id']} (appt #{aid}) to ICU bed {bed['bed_number']}")
+    return jsonify({"ok": True, "bed_number": bed["bed_number"]})
+
+
+@app.route("/api/icu/release-patient-bed/<int:pid>", methods=["POST"])
+@login_required(roles=["Admin", "Doctor", "Receptionist"])
+def release_patient_bed(pid):
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("UPDATE beds SET patient_id = NULL, status = 'Available' WHERE patient_id = %s RETURNING bed_number, ward", (pid,))
+        released = cur.fetchall()
+        cur.execute("UPDATE appointments SET icu_requested = FALSE WHERE patient_id = %s AND icu_requested = TRUE", (pid,))
+        if released:
+            log_audit(cur, session["user"]["username"], f"Discharged patient #{pid} from bed {', '.join(r['bed_number'] for r in released)}")
+    return jsonify({"released": released})
+
+
 @app.route("/api/admin/beds/<int:bid>", methods=["PATCH", "DELETE"])
 @login_required(roles=["Admin", "Receptionist"])
 def update_bed(bid):
@@ -1387,9 +1481,11 @@ def doctor_me():
     cur.execute("SELECT * FROM doctors WHERE id = %s", (did,))
     doc = cur.fetchone()
     cur.execute("""
-        SELECT a.*, p.name AS patient_name, p.age, p.gender, p.disease, p.phone
+        SELECT a.*, p.name AS patient_name, p.age, p.gender, p.disease, p.phone,
+               b.bed_number AS assigned_bed, b.ward AS assigned_ward
         FROM appointments a
         JOIN patients p ON a.patient_id = p.id
+        LEFT JOIN beds b ON b.patient_id = a.patient_id
         WHERE a.doctor_id = %s
         ORDER BY CASE WHEN a.status = 'In Checkup' THEN 0 WHEN a.status = 'Assigned' THEN 1 ELSE 2 END,
                  a.appointment_date ASC, a.token_number ASC NULLS LAST, a.id ASC

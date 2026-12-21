@@ -65,6 +65,7 @@
 
 <!-- Beds & Wards -->
 <section id="panel-beds" class="panel">
+  <div id="admin-icu-alert" class="card hidden" style="border-left:4px solid var(--danger);"></div>
   <div class="card">
     <h3>Add Bed</h3>
     <form id="add-bed-form" class="form-row">
@@ -262,7 +263,27 @@
   }
 
   async function loadBeds() {
-    const beds = await api("/api/admin/beds");
+    const [beds, icu] = await Promise.all([api("/api/admin/beds"), api("/api/icu/status")]);
+    if (icu.requests.length) {
+      $("#admin-icu-alert").classList.remove("hidden");
+      const bedOpts = icu.available_icu_beds.map((b) => `<option value="${b.id}">${esc(b.bed_number)}</option>`).join("");
+      $("#admin-icu-alert").innerHTML = `
+        <div class="row-between"><strong>ICU Transfer Requests (${icu.requests.length})</strong><span class="badge ${icu.icu_free > 0 ? "ok" : "danger"}">ICU Beds Free: ${icu.icu_free} / ${icu.icu_total}</span></div>
+        <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+          ${icu.requests.map((r) => `
+            <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+              <span><strong>${esc(r.patient_name)}</strong> (${r.age} yrs, ${esc(r.gender)}) · Dr. ${esc(r.doctor_name)} — <em>${esc(r.icu_reason)}</em></span>
+              <span class="form-row">
+                ${icu.icu_free > 0
+                  ? `<select id="aicu-bed-${r.appointment_id}">${bedOpts}</select><button class="btn danger" onclick="assignIcuAdmin(${r.appointment_id})">Shift to ICU</button>`
+                  : `<span class="badge danger">ICU Full (0 free) — Add or free an ICU bed below</span>`}
+              </span>
+            </div>
+          `).join("")}
+        </div>`;
+    } else {
+      $("#admin-icu-alert").classList.add("hidden");
+    }
     const patOpts = `<option value="">-- Release / Empty --</option>` + patientsCache.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
     $("#beds-body").innerHTML = beds.map((b) => `
       <tr>
@@ -373,6 +394,14 @@
         loadAudit();
       } catch (err) { toast(err.message, true); }
     };
+  };
+
+  window.assignIcuAdmin = async (aid) => {
+    try {
+      const res = await api("/api/icu/assign", { method: "POST", body: JSON.stringify({ appointment_id: aid, bed_id: $(`#aicu-bed-${aid}`).value }) });
+      toast(`Patient shifted to ICU bed ${res.bed_number}`);
+      loadAll();
+    } catch (err) { toast(err.message, true); }
   };
 
   window.assignBed = async (bid) => {

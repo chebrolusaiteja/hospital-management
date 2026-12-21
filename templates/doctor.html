@@ -15,6 +15,7 @@
       <p class="muted" id="doc-info">Loading profile...</p>
     </div>
     <div class="form-row">
+      <span id="doc-icu-badge" class="badge">ICU Beds: —</span>
       <select id="doc-filter">
         <option value="today" selected>Today</option>
         <option value="all">All Appointments</option>
@@ -97,6 +98,9 @@
         <td class="form-row">
           <button class="btn" onclick="viewHistory(${a.patient_id}, '${esc(a.patient_name)}')">History</button>
           <button class="btn primary" onclick="openClinical(${a.id}, '${esc(a.patient_name)}')">Rx / Complete</button>
+          ${a.assigned_bed
+            ? `<button class="btn" onclick="dischargeBed(${a.patient_id})">Free ${esc(a.assigned_bed)}</button>`
+            : (a.icu_requested ? `<span class="badge warn">ICU Requested</span>` : `<button class="btn danger" onclick="requestIcu(${a.id}, '${esc(a.patient_name)}')">Shift to ICU</button>`)}
           ${(a.diagnosis || a.prescription) ? `<button class="btn" onclick="printRx(${a.id})">Print Rx</button>` : ""}
           <button class="btn danger" onclick="setStatus(${a.id}, 'Cancelled')">Cancel</button>
         </td>
@@ -105,7 +109,9 @@
   }
 
   async function loadDoctorPortal() {
-    const data = await api("/api/doctor/me");
+    const [data, icu] = await Promise.all([api("/api/doctor/me"), api("/api/icu/status")]);
+    $("#doc-icu-badge").textContent = `ICU Beds Free: ${icu.icu_free} / ${icu.icu_total}`;
+    $("#doc-icu-badge").className = `badge ${icu.icu_free > 0 ? "ok" : "danger"}`;
     const doc = data.doctor;
     if (doc) {
       myDocId = doc.id;
@@ -121,6 +127,9 @@
          <div class="form-row">
            <button class="btn primary" onclick="openClinical(${cur.id}, '${esc(cur.patient_name)}')">Add Rx / Notes</button>
            <button class="btn success" onclick="completeAndNext(${cur.id})">Complete Checkup and Call Next</button>
+           ${cur.assigned_bed
+             ? `<button class="btn" onclick="dischargeBed(${cur.patient_id})">Discharge &amp; Free ${esc(cur.assigned_bed)}</button>`
+             : (cur.icu_requested ? `<span class="badge warn">ICU Shift Requested</span>` : `<button class="btn danger" onclick="requestIcu(${cur.id}, '${esc(cur.patient_name)}')">Recommend ICU Shift</button>`)}
          </div>`
       : `<p class="muted">No active checkup right now.</p>`;
     $("#nxt-waiting").innerHTML = nxt
@@ -130,6 +139,29 @@
     renderDocAppts();
     renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
   }
+
+  window.requestIcu = (aid, pname) => {
+    openModal(`Recommend ICU Shift — ${pname}`, `
+      <form id="icu-req-form" class="modal-form">
+        <input id="icu-reason" placeholder="Reason (e.g. Low SpO2, unstable vitals)" required />
+        <button type="submit" class="btn danger">Send ICU Shift Alert</button>
+      </form>
+    `);
+    $("#icu-req-form").onsubmit = async (e) => {
+      e.preventDefault();
+      await api(`/api/doctor/appointments/${aid}/request-icu`, { method: "POST", body: JSON.stringify({ reason: $("#icu-reason").value }) });
+      $("#modal-overlay").classList.add("hidden");
+      toast("ICU shift alert sent to Admin and Receptionist");
+      loadDoctorPortal();
+    };
+  };
+
+  window.dischargeBed = async (pid) => {
+    if (!confirm("Release this patient's bed?")) return;
+    await api(`/api/icu/release-patient-bed/${pid}`, { method: "POST" });
+    toast("Bed released and marked Available");
+    loadDoctorPortal();
+  };
 
   window.completeAndNext = async (aid) => {
     try {

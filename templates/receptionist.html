@@ -54,6 +54,7 @@
 </section>
 
 <section id="panel-routing" class="panel">
+  <div id="rec-icu-alert" class="card hidden" style="border-left:4px solid var(--danger);"></div>
   <div id="rec-leave-alert" class="card hidden" style="border-left:4px solid var(--warn);"></div>
   <div class="card">
     <h3>Book Appointment</h3>
@@ -231,6 +232,28 @@
       </div>
     `).join("") || `<p class="muted">No doctors registered yet.</p>`;
 
+    const icu = await api("/api/icu/status");
+    if (icu.requests.length) {
+      $("#rec-icu-alert").classList.remove("hidden");
+      const bedOpts = icu.available_icu_beds.map((b) => `<option value="${b.id}">${esc(b.bed_number)}</option>`).join("");
+      $("#rec-icu-alert").innerHTML = `
+        <div class="row-between"><strong>ICU Transfer Requests (${icu.requests.length})</strong><span class="badge ${icu.icu_free > 0 ? "ok" : "danger"}">ICU Beds Free: ${icu.icu_free} / ${icu.icu_total}</span></div>
+        <div style="margin-top:8px; display:flex; flex-direction:column; gap:6px;">
+          ${icu.requests.map((r) => `
+            <div class="row-between" style="flex-wrap:wrap; gap:8px;">
+              <span><strong>${esc(r.patient_name)}</strong> (${r.age} yrs, ${esc(r.gender)}) · Dr. ${esc(r.doctor_name)} — <em>${esc(r.icu_reason)}</em></span>
+              <span class="form-row">
+                ${icu.icu_free > 0
+                  ? `<select id="ricu-bed-${r.appointment_id}">${bedOpts}</select><button class="btn danger" onclick="assignIcuRec(${r.appointment_id})">Shift to ICU</button>`
+                  : `<span class="badge danger">ICU Full (0 free)</span>`}
+              </span>
+            </div>
+          `).join("")}
+        </div>`;
+    } else {
+      $("#rec-icu-alert").classList.add("hidden");
+    }
+
     recApptsCache = await api("/api/appointments");
     const affected = recApptsCache.filter((a) => a.doctor_on_leave);
     if (affected.length) {
@@ -316,6 +339,14 @@
     await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
     toast("Appointment cancelled");
     loadReceptionist();
+  };
+
+  window.assignIcuRec = async (aid) => {
+    try {
+      const res = await api("/api/icu/assign", { method: "POST", body: JSON.stringify({ appointment_id: aid, bed_id: $(`#ricu-bed-${aid}`).value }) });
+      toast(`Patient shifted to ICU bed ${res.bed_number}`);
+      loadReceptionist();
+    } catch (err) { toast(err.message, true); }
   };
 
   window.togglePriority = async (id, nextPrio) => {
