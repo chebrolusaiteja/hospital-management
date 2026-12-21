@@ -7,6 +7,7 @@
 {% block sidebar %}
 <button class="nav-btn active" data-panel="overview">Overview</button>
 <button class="nav-btn" data-panel="routing">Appointment Routing <span id="badge-routes" class="badge warn">0</span></button>
+<button class="nav-btn" data-panel="daily-logs">Daily Treatment Log</button>
 <button class="nav-btn" data-panel="approvals">Staff Approvals <span id="badge-apps" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="beds">Beds &amp; Wards</button>
 <button class="nav-btn" data-panel="doctors">Doctors</button>
@@ -138,6 +139,29 @@
     <table>
       <thead><tr><th>ID</th><th>Full Name</th><th>Username</th><th>Phone</th><th>Status</th><th>Action</th></tr></thead>
       <tbody id="rec-list-body"></tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Daily Treatment Log -->
+<section id="panel-daily-logs" class="panel">
+  <div class="card">
+    <div class="row-between">
+      <div>
+        <h3 style="margin:0;">Daily Completed Treatment Log</h3>
+        <p class="muted" style="margin:4px 0 0;">Automatically recorded when doctors mark a patient checkup completed.</p>
+      </div>
+      <div class="form-row">
+        <button id="dl-prev" class="btn">Previous Day</button>
+        <input type="date" id="dl-date" aria-label="Select log date" />
+        <button id="dl-next" class="btn">Next Day</button>
+        <button id="dl-today" class="btn">Today</button>
+        <a id="dl-export" href="/api/admin/daily-logs/export" class="btn primary">Export Day CSV</a>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Time</th><th>Patient Details</th><th>Treating Doctor</th><th>Diagnosis and Rx</th><th>Billing</th></tr></thead>
+      <tbody id="daily-logs-body"></tbody>
     </table>
   </div>
 </section>
@@ -278,6 +302,44 @@
     `).join("") || `<tr><td colspan="4" class="muted">No activity recorded yet.</td></tr>`;
   }
 
+  function shiftDate(isoDate, delta) {
+    const d = new Date(isoDate + "T00:00:00");
+    d.setDate(d.getDate() + delta);
+    return d.toISOString().slice(0, 10);
+  }
+
+  async function loadDailyLogs() {
+    const dateInput = $("#dl-date");
+    if (!dateInput.value) dateInput.value = new Date().toISOString().slice(0, 10);
+    const dt = dateInput.value;
+    $("#dl-export").href = `/api/admin/daily-logs/export?date=${encodeURIComponent(dt)}`;
+    const rows = await api(`/api/admin/daily-logs?date=${encodeURIComponent(dt)}`);
+    $("#daily-logs-body").innerHTML = rows.map((r) => `
+      <tr>
+        <td>${esc(r.completed_time || "")}</td>
+        <td>
+          <strong>${esc(r.patient_name)}</strong> (${r.patient_age || "?"} yrs, ${esc(r.patient_gender || "")})<br/>
+          <span class="muted">Concern: ${esc(r.patient_disease || "General")}${r.patient_phone ? " | " + esc(r.patient_phone) : ""}</span>
+        </td>
+        <td>
+          <strong>${esc(r.doctor_name)}</strong><br/>
+          <span class="muted">${esc(r.doctor_specialization || "")}</span>
+        </td>
+        <td>
+          ${r.diagnosis ? `<strong>Dx:</strong> ${esc(r.diagnosis)}<br/>` : ""}
+          ${r.prescription ? `<strong>Rx:</strong> ${esc(r.prescription)}<br/>` : ""}
+          ${r.lab_test ? `<strong>Lab:</strong> ${esc(r.lab_test)}${r.lab_result ? ` (${esc(r.lab_result)})` : ""}` : ""}
+          ${(!r.diagnosis && !r.prescription && !r.lab_test) ? '<span class="muted">Completed</span>' : ""}
+        </td>
+        <td>$${Number(r.fee || 50).toFixed(2)} ${r.paid ? '<span class="badge ok">Paid</span>' : '<span class="badge warn">Unpaid</span>'}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="muted">No completed checkups recorded on ${esc(dt)}.</td></tr>`;
+  }
+  $("#dl-date").onchange = loadDailyLogs;
+  $("#dl-prev").onclick = () => { $("#dl-date").value = shiftDate($("#dl-date").value, -1); loadDailyLogs(); };
+  $("#dl-next").onclick = () => { $("#dl-date").value = shiftDate($("#dl-date").value, 1); loadDailyLogs(); };
+  $("#dl-today").onclick = () => { $("#dl-date").value = new Date().toISOString().slice(0, 10); loadDailyLogs(); };
+
   async function loadReceptionists() {
     const rows = await api("/api/admin/receptionists");
     $("#rec-list-body").innerHTML = rows.map((r) => `
@@ -416,7 +478,7 @@
 
   async function loadAll() {
     await Promise.all([loadDoctors(), loadPatients()]);
-    await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadReceptionists()]);
+    await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadDailyLogs(), loadReceptionists()]);
   }
   loadAll();
 </script>

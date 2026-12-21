@@ -146,6 +146,40 @@ def log_audit(cur, actor, action):
     cur.execute("INSERT INTO audit_logs (actor, action) VALUES (%s, %s)", (actor, action))
 
 
+def record_daily_treatment_log(cur, appointment_id):
+    cur.execute("""
+        SELECT a.id, a.diagnosis, a.prescription, a.lab_test, a.lab_result, a.fee, a.paid,
+               p.name AS patient_name, p.age AS patient_age, p.gender AS patient_gender, p.phone AS patient_phone, p.disease AS patient_disease,
+               COALESCE(d.name, 'Unassigned') AS doctor_name, COALESCE(d.specialization, '') AS doctor_specialization
+        FROM appointments a
+        JOIN patients p ON a.patient_id = p.id
+        LEFT JOIN doctors d ON a.doctor_id = d.id
+        WHERE a.id = %s
+    """, (appointment_id,))
+    row = cur.fetchone()
+    if not row:
+        return
+    cur.execute("""
+        INSERT INTO daily_treatment_logs (
+            appointment_id, visit_date, completed_at, patient_name, patient_age, patient_gender,
+            patient_phone, patient_disease, doctor_name, doctor_specialization,
+            diagnosis, prescription, lab_test, lab_result, fee, paid
+        ) VALUES (%s, CURRENT_DATE, CURRENT_TIMESTAMP, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (appointment_id) DO UPDATE SET
+            diagnosis = EXCLUDED.diagnosis,
+            prescription = EXCLUDED.prescription,
+            lab_test = EXCLUDED.lab_test,
+            lab_result = EXCLUDED.lab_result,
+            fee = EXCLUDED.fee,
+            paid = EXCLUDED.paid,
+            completed_at = CURRENT_TIMESTAMP
+    """, (
+        row["id"], row["patient_name"], row["patient_age"], row["patient_gender"],
+        row["patient_phone"], row["patient_disease"], row["doctor_name"], row["doctor_specialization"],
+        row["diagnosis"], row["prescription"], row["lab_test"], row["lab_result"], row["fee"], row["paid"],
+    ))
+
+
 def init_db():
     if not DATABASE_URL:
         return
@@ -236,6 +270,25 @@ def init_db():
             actor VARCHAR(64) NOT NULL,
             action TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE TABLE IF NOT EXISTS daily_treatment_logs (
+            id SERIAL PRIMARY KEY,
+            appointment_id INT UNIQUE,
+            visit_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            patient_name VARCHAR(120) NOT NULL,
+            patient_age INT,
+            patient_gender VARCHAR(16),
+            patient_phone VARCHAR(32),
+            patient_disease VARCHAR(120),
+            doctor_name VARCHAR(120) NOT NULL,
+            doctor_specialization VARCHAR(120),
+            diagnosis TEXT,
+            prescription TEXT,
+            lab_test VARCHAR(120),
+            lab_result TEXT,
+            fee NUMERIC(10,2) DEFAULT 50.00,
+            paid BOOLEAN DEFAULT FALSE
         );
         CREATE TABLE IF NOT EXISTS emergency_queue (
             id SERIAL PRIMARY KEY,
@@ -807,6 +860,48 @@ def get_audit_logs():
     return jsonify(rows)
 
 
+@app.route("/api/admin/daily-logs", methods=["GET"])
+@login_required(roles=["Admin"])
+def get_daily_logs():
+    target_date = request.args.get("date", "").strip()
+    with db_cursor() as (conn, cur):
+        if target_date:
+            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time FROM daily_treatment_logs WHERE visit_date = %s ORDER BY completed_at DESC", (target_date,))
+        else:
+            cur.execute("SELECT *, visit_date::text AS visit_date, to_char(completed_at, 'HH24:MI') AS completed_time FROM daily_treatment_logs WHERE visit_date = CURRENT_DATE ORDER BY completed_at DESC")
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/daily-logs/export")
+@login_required(roles=["Admin"])
+def export_daily_logs():
+    target_date = request.args.get("date", "").strip()
+    with db_cursor() as (conn, cur):
+        if target_date:
+            cur.execute("""
+                SELECT visit_date::text, to_char(completed_at, 'HH24:MI') AS completed_time,
+                       patient_name, patient_age, patient_gender, patient_phone, patient_disease,
+                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result, fee, paid
+                FROM daily_treatment_logs WHERE visit_date = %s ORDER BY completed_at DESC
+            """, (target_date,))
+        else:
+            cur.execute("""
+                SELECT visit_date::text, to_char(completed_at, 'HH24:MI') AS completed_time,
+                       patient_name, patient_age, patient_gender, patient_phone, patient_disease,
+                       doctor_name, doctor_specialization, diagnosis, prescription, lab_test, lab_result, fee, paid
+                FROM daily_treatment_logs WHERE visit_date = CURRENT_DATE ORDER BY completed_at DESC
+            """)
+        rows = cur.fetchall()
+    buf = io.StringIO()
+    if rows:
+        writer = csv.DictWriter(buf, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    fname = f"daily-visits-{target_date or 'today'}.csv"
+    return Response(buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f"attachment; filename={fname}"})
+
+
 @app.route("/api/admin/export/<kind>")
 @login_required(roles=["Admin"])
 def export_csv(kind):
@@ -1040,6 +1135,8 @@ def update_appointment_status(aid):
     else:
         cur.execute("UPDATE appointments SET status = %s WHERE id = %s RETURNING *", (status, aid))
     row = cur.fetchone()
+    if status == "Completed" and row:
+        record_daily_treatment_log(cur, aid)
     conn.commit()
     cur.close()
     conn.close()
@@ -1113,6 +1210,7 @@ def complete_and_call_next(aid):
                 for item in res["result"]:
                     cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
         log_audit(cur, session["user"]["username"], f"Completed appointment #{aid}" + (f" and called #{nxt['id']} ({nxt['patient_name']})" if nxt else ""))
+        record_daily_treatment_log(cur, aid)
     return jsonify({"completed": aid, "next": nxt})
 
 
@@ -1129,6 +1227,8 @@ def save_clinical_notes(aid):
         RETURNING *
     """, (d.get("diagnosis", ""), d.get("prescription", ""), d.get("lab_test", ""), d.get("lab_result", ""), aid, session["user"].get("doctor_id")))
     row = cur.fetchone()
+    if row:
+        record_daily_treatment_log(cur, aid)
     conn.commit()
     cur.close()
     conn.close()
