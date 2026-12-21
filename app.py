@@ -275,6 +275,20 @@ def init_db():
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS follow_up_date DATE;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS feedback_rating INT;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS feedback_comment TEXT;
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS reminder_sent BOOLEAN DEFAULT FALSE;
+
+        CREATE TABLE IF NOT EXISTS family_members (
+            id SERIAL PRIMARY KEY,
+            user_id INT REFERENCES users(id) ON DELETE CASCADE,
+            name VARCHAR(120) NOT NULL,
+            relation VARCHAR(40) NOT NULL,
+            age INT,
+            gender VARCHAR(16),
+            phone VARCHAR(32),
+            blood_group VARCHAR(16),
+            allergies TEXT
+        );
+        ALTER TABLE appointments ADD COLUMN IF NOT EXISTS family_member_id INT REFERENCES family_members(id) ON DELETE SET NULL;
 
         CREATE TABLE IF NOT EXISTS beds (
             id SERIAL PRIMARY KEY,
@@ -1489,8 +1503,8 @@ def route_appointment(aid):
                     json={
                         "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
                         "to": [info["email"]],
-                        "subject": f"MediCore HMS — Appointment Approved (Token #{token_num})",
-                        "html": f"<p>Your appointment on <strong>{existing['appointment_date']}</strong> has been approved.</p><p><strong>Token Number:</strong> #{token_num}<br/><strong>Assigned Doctor:</strong> {info['doc_name']}</p>",
+                        "subject": f"MediCore HMS — {'Doctor Updated' if existing.get('token_number') else 'Appointment Approved'} (Token #{token_num})",
+                        "html": f"<p>Your appointment on <strong>{existing['appointment_date']}</strong> is confirmed.</p><p><strong>Token Number:</strong> #{token_num}<br/><strong>Assigned Doctor:</strong> {info['doc_name']}</p>",
                     },
                     timeout=5,
                 )
@@ -1710,6 +1724,70 @@ def submit_patient_feedback(aid):
     return jsonify(row)
 
 
+@app.route("/api/admin/send-reminders", methods=["POST"])
+@login_required(roles=["Admin"])
+def send_followup_reminders():
+    sent = 0
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            """
+            SELECT a.id, a.follow_up_date::text AS follow_up_date, a.prescription,
+                   p.name AS patient_name, u.email, COALESCE(d.name, 'Your Doctor') AS doctor_name
+            FROM appointments a
+            JOIN patients p ON a.patient_id = p.id
+            LEFT JOIN users u ON u.patient_id = a.patient_id
+            LEFT JOIN doctors d ON a.doctor_id = d.id
+            WHERE a.follow_up_date = CURRENT_DATE + INTERVAL '1 day'
+              AND COALESCE(a.reminder_sent, FALSE) = FALSE
+            """
+        )
+        due = cur.fetchall()
+        key = get_resend_key()
+        for r in due:
+            if r.get("email") and key:
+                try:
+                    requests.post(
+                        "https://api.resend.com/emails",
+                        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                        json={
+                            "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
+                            "to": [r["email"]],
+                            "subject": f"MediCore HMS — Follow-Up Reminder for {r['follow_up_date']}",
+                            "html": f"<p>Hello {r['patient_name']},</p><p>Reminder: you have a follow-up with <strong>{r['doctor_name']}</strong> tomorrow (<strong>{r['follow_up_date']}</strong>).</p>{'<p><strong>Prescription:</strong> ' + r['prescription'] + '</p>' if r.get('prescription') else ''}",
+                        },
+                        timeout=5,
+                    )
+                    sent += 1
+                except Exception:
+                    pass
+            cur.execute("UPDATE appointments SET reminder_sent = TRUE WHERE id = %s", (r["id"],))
+        log_audit(cur, session["user"]["username"], f"Processed {len(due)} follow-up reminders ({sent} emailed)")
+    return jsonify({"checked": len(due), "sent": sent})
+
+
+@app.route("/api/patient/family", methods=["GET", "POST"])
+@login_required(roles=["Patient"])
+def patient_family():
+    uid = session["user"]["id"]
+    if request.method == "POST":
+        d = request.get_json(force=True)
+        name = (d.get("name") or "").strip()
+        rel = (d.get("relation") or "").strip()
+        if not name or not rel:
+            return jsonify({"error": "Name and relation are required"}), 400
+        with db_cursor(commit=True) as (conn, cur):
+            cur.execute(
+                "INSERT INTO family_members (user_id, name, relation, age, gender, phone, blood_group, allergies) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING *",
+                (uid, name, rel, parse_age(d.get("age") or 25), d.get("gender") or "Other", d.get("phone") or "", d.get("blood_group") or "", d.get("allergies") or ""),
+            )
+            row = cur.fetchone()
+        return jsonify(row), 201
+    with db_cursor() as (conn, cur):
+        cur.execute("SELECT * FROM family_members WHERE user_id = %s ORDER BY id ASC", (uid,))
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
 @app.route("/queue-display")
 def queue_display_page():
     return render_template("queue_display.html")
@@ -1747,9 +1825,10 @@ def patient_me():
     cur = conn.cursor()
     if request.method == "POST":
         d = request.get_json(force=True)
+        fm_id = int(d["family_member_id"]) if d.get("family_member_id") else None
         cur.execute("SELECT * FROM patients WHERE id = %s", (pid,))
         cur_pat = cur.fetchone()
-        if cur_pat:
+        if cur_pat and not fm_id:
             new_name = (d.get("name") or cur_pat["name"]).strip()
             new_age = parse_age(d["age"]) if d.get("age") not in (None, "") else cur_pat["age"]
             new_gender = d.get("gender") or cur_pat["gender"]
@@ -1765,8 +1844,8 @@ def patient_me():
             session["user"]["full_name"] = new_name
             session.modified = True
         cur.execute(
-            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes) VALUES (%s, NULL, %s, 'Pending Routing', %s) RETURNING *",
-            (pid, d.get("appointment_date"), d.get("notes", "")),
+            "INSERT INTO appointments (patient_id, family_member_id, doctor_id, appointment_date, status, notes) VALUES (%s, %s, NULL, %s, 'Pending Routing', %s) RETURNING *",
+            (pid, fm_id, d.get("appointment_date"), d.get("notes", "")),
         )
         row = cur.fetchone()
         conn.commit()
@@ -1776,9 +1855,12 @@ def patient_me():
 
     cur.execute("SELECT * FROM patients WHERE id = %s", (pid,))
     patient = cur.fetchone()
+    cur.execute("SELECT * FROM family_members WHERE user_id = %s ORDER BY id ASC", (session["user"]["id"],))
+    family = cur.fetchall()
     cur.execute("""
         SELECT a.*, COALESCE(d.name, 'Awaiting Receptionist Approval') AS doctor_name,
                COALESCE(d.specialization, '—') AS specialization,
+               fm.name AS family_member_name, fm.relation AS family_relation,
                EXISTS(
                    SELECT 1 FROM leave_requests lv
                    WHERE lv.doctor_id = a.doctor_id
@@ -1788,6 +1870,7 @@ def patient_me():
                ) AS doctor_on_leave
         FROM appointments a
         LEFT JOIN doctors d ON a.doctor_id = d.id
+        LEFT JOIN family_members fm ON a.family_member_id = fm.id
         WHERE a.patient_id = %s
         ORDER BY a.appointment_date DESC, a.id DESC
     """, (pid,))
@@ -1814,7 +1897,7 @@ def patient_me():
     assigned_bed = cur.fetchone()
     cur.close()
     conn.close()
-    return jsonify({"patient": patient, "appointments": appts, "opd_status": opd_pos, "assigned_bed": assigned_bed})
+    return jsonify({"patient": patient, "family": family, "appointments": appts, "opd_status": opd_pos, "assigned_bed": assigned_bed})
 
 
 @app.route("/api/patient/profile", methods=["PUT"])

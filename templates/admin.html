@@ -32,6 +32,7 @@
     <div class="form-row">
       <a href="/api/admin/export/patients" class="btn primary">Export Patients CSV</a>
       <a href="/api/admin/export/appointments" class="btn primary">Export Appointments CSV</a>
+      <button id="btn-send-reminders" class="btn">Send Follow-Up Reminders</button>
     </div>
   </div>
   <div class="grid-2">
@@ -534,6 +535,12 @@
       toast("Receptionist added & setup link sent via email");
       loadAll();
     } catch (err) { toast(err.message, true); }
+  };
+
+  $("#btn-send-reminders").onclick = async () => {
+    const res = await api("/api/admin/send-reminders", { method: "POST" });
+    toast(`Checked ${res.checked} due follow-up(s); emailed ${res.sent}.`);
+    loadAudit();
   };
 
   $("#d-search").oninput = loadDoctors;

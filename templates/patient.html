@@ -15,6 +15,7 @@
     <h3>Request an Appointment</h3>
     <p class="muted">Enter your details, preferred date, and health problem. Our Receptionist will approve your request, issue your token number, and assign a doctor.</p>
     <form id="req-appt-form" class="form-row" style="flex-wrap:wrap; gap:10px;">
+      <select id="pa-family" aria-label="Booking for"><option value="">Booking for: Myself</option></select>
       <input type="text" id="pa-name" placeholder="Full Name" required />
       <input type="number" id="pa-age" placeholder="Age" min="0" max="150" style="width:90px;" required />
       <select id="pa-gender" aria-label="Gender" required>
@@ -43,6 +44,8 @@
         <button type="button" class="btn primary" onclick="setPatFilter('all', this)">All</button>
         <button type="button" class="btn" onclick="setPatFilter('upcoming', this)">Upcoming</button>
         <button type="button" class="btn" onclick="setPatFilter('completed', this)">Completed</button>
+        <button type="button" class="btn" onclick="setPatFilter('unpaid', this)">Unpaid</button>
+        <button type="button" class="btn" onclick="setPatFilter('labs', this)">Lab Results Ready</button>
         <button type="button" class="btn" onclick="setPatFilter('paid', this)">Paid Receipts</button>
       </div>
     </div>
@@ -72,6 +75,19 @@
       <div id="pa-card" class="invoice-box">Loading...</div>
     </div>
   </div>
+  <div class="card" style="margin-top:16px;">
+    <h3>Family Member Profiles</h3>
+    <p class="muted">Add parents, children, or spouse to book appointments for them under your account.</p>
+    <form id="family-form" class="form-row" style="flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+      <input type="text" id="fm-name" placeholder="Member Full Name" required />
+      <select id="fm-rel" aria-label="Relation"><option>Parent</option><option>Child</option><option>Spouse</option><option>Sibling</option></select>
+      <input type="number" id="fm-age" placeholder="Age" min="0" max="120" style="width:90px;" required />
+      <select id="fm-gender" aria-label="Gender"><option>Male</option><option>Female</option><option>Other</option></select>
+      <input type="text" id="fm-phone" placeholder="Phone (optional)" />
+      <button type="submit" class="btn primary">Add Family Member</button>
+    </form>
+    <div id="family-list" class="form-row" style="flex-wrap:wrap; gap:8px;"></div>
+  </div>
 </section>
 {% endblock %}
 
@@ -92,6 +108,8 @@
     const rows = patientApptsCache.filter((a) => {
       if (patFilter === "upcoming") return a.status === "Pending Routing" || a.status === "Assigned" || a.status === "In Checkup";
       if (patFilter === "completed") return a.status === "Completed";
+      if (patFilter === "unpaid") return !a.paid && a.status !== "Cancelled";
+      if (patFilter === "labs") return !!(a.lab_test || a.lab_result);
       if (patFilter === "paid") return !!a.paid;
       return true;
     });
@@ -101,7 +119,7 @@
         : `<span class="badge warn">Awaiting Approval</span>`;
       return `
       <tr>
-        <td>${tokHtml}</td>
+        <td>${tokHtml}${a.family_member_name ? `<br/><span class="badge">For: ${esc(a.family_member_name)} (${esc(a.family_relation)})</span>` : ""}</td>
         <td>${a.appointment_date}${a.follow_up_date ? `<br/><span class="badge">Follow-up: ${a.follow_up_date}</span>` : ""}</td>
         <td>${esc(a.doctor_name)}<br/><span class="muted">${esc(a.specialization)}</span>${a.doctor_on_leave ? '<br/><span class="badge warn">Doctor on leave — reassigning</span>' : ""}</td>
         <td>
@@ -131,6 +149,13 @@
     const p = data.patient;
     patientProfileCache = p;
     patientApptsCache = data.appointments || [];
+    const fam = data.family || [];
+    const curFamVal = $("#pa-family").value;
+    $("#pa-family").innerHTML = `<option value="">Booking for: Myself</option>` + fam.map((f) => `<option value="${f.id}">For: ${esc(f.name)} (${esc(f.relation)}, ${f.age} yrs)</option>`).join("");
+    if (curFamVal) $("#pa-family").value = curFamVal;
+    $("#family-list").innerHTML = fam.length
+      ? fam.map((f) => `<span class="badge">${esc(f.name)} · ${esc(f.relation)} (${f.age} yrs, ${esc(f.gender)})</span>`).join("")
+      : `<span class="muted">No family members added yet.</span>`;
     if (data.assigned_bed) {
       $("#bed-banner").classList.remove("hidden");
       $("#bed-banner").innerHTML = `<strong>Admitted Ward and Bed:</strong> ${esc(data.assigned_bed.ward)}, Bed <strong>${esc(data.assigned_bed.bed_number)}</strong>`;
@@ -238,6 +263,7 @@
       await api("/api/patient/me", {
         method: "POST",
         body: JSON.stringify({
+          family_member_id: $("#pa-family").value || null,
           name: $("#pa-name").value,
           age: $("#pa-age").value,
           gender: $("#pa-gender").value,
@@ -253,6 +279,17 @@
       toast("Appointment requested! Receptionist will approve and issue your token.");
       loadPatientPortal();
     } catch (err) { toast(err.message, true); }
+  };
+
+  $("#family-form").onsubmit = async (e) => {
+    e.preventDefault();
+    await api("/api/patient/family", {
+      method: "POST",
+      body: JSON.stringify({ name: $("#fm-name").value, relation: $("#fm-rel").value, age: $("#fm-age").value, gender: $("#fm-gender").value, phone: $("#fm-phone").value }),
+    });
+    e.target.reset();
+    toast("Family member added");
+    loadPatientPortal();
   };
 
   $("#prof-form").onsubmit = async (e) => {
