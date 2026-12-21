@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediCore HMS. Hospital Management System</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="landing-nav">
+    <div class="landing-nav-inner">
+      <a href="/" class="brand" style="text-decoration:none;">MediCore HMS</a>
+      <div class="form-row">
+        {% if user %}
+          <a href="{{ portal_url }}" class="btn primary">Open {{ user.role }} Portal</a>
+        {% else %}
+          <a href="/register" class="btn">Create Account</a>
+          <a href="/login" class="btn primary">Sign In</a>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="landing-main">
+    <section class="landing-hero">
+      <p class="auth-eyebrow">Hospital Operations Platform</p>
+      <h1>One connected system for patients, doctors, receptionists, and administrators.</h1>
+      <p class="landing-lead">MediCore HMS separates clinical, front-desk, patient, and administrative workflows into dedicated portals backed by PostgreSQL and a compiled C triage engine.</p>
+      <div class="form-row" style="justify-content:center; margin-top:24px;">
+        {% if user %}
+          <a href="{{ portal_url }}" class="btn primary">Go to {{ user.role }} Portal</a>
+        {% else %}
+          <a href="/login" class="btn primary">Sign In to Your Portal</a>
+          <a href="/register" class="btn">Register as Patient or Apply</a>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="landing-section">
+      <h2>Four Role-Separated Portals</h2>
+      <div class="landing-rows">
+        <div class="card">
+          <h3>Patient Portal</h3>
+          <p class="muted">Patients register with their email, request appointments, track their live OPD queue token and ward bed assignment, reschedule or cancel visits, read prescriptions and lab results, and print their medical card.</p>
+        </div>
+        <div class="card">
+          <h3>Doctor Portal</h3>
+          <p class="muted">Doctors view only patients routed to them, manage the active consultation and next waiting patient with one-click Complete Checkup and Call Next, record diagnosis and lab results, and print prescription slips.</p>
+        </div>
+        <div class="card">
+          <h3>Receptionist Portal</h3>
+          <p class="muted">Front-desk staff perform one-click walk-in check-in, run the emergency priority queue and OPD token queue, route appointments to available doctors, edit patient records, and collect itemized consultation and lab fees.</p>
+        </div>
+        <div class="card">
+          <h3>Admin Command Center</h3>
+          <p class="muted">Administrators review and approve staff applications, onboard doctors and receptionists via passwordless email setup links, manage ward beds, route appointments, inspect audit logs, view charts, and export CSV reports.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="landing-section">
+      <h2>Engineering and Security</h2>
+      <div class="card">
+        <p class="muted" style="margin:0;">Built with Python Flask, PostgreSQL, Chart.js, and a compiled C engine (hospital.c) implementing a Min-Heap for emergency triage and a Linked-List queue for OPD tokens. Protected with parameterized SQL, per-session CSRF tokens, rate limiting, HTML escaping, role-scoped access checks, and Resend email verification links.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" style="max-width:1040px; margin:24px auto 0;">
+    <span>MediCore HMS</span>
+    <div class="form-row">
+      <a href="/login">Sign In</a>
+      <a href="/register">Register</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+    </div>
+  </footer>
+</body>
+</html>

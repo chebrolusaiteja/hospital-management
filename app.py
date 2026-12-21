@@ -326,7 +326,8 @@ def run_c_engine(op, args):
 @app.route("/")
 def index():
     user = session.get("user")
-    return redirect(ROLE_HOME.get(user.get("role"), "/login")) if user else redirect("/login")
+    portal_url = ROLE_HOME.get(user.get("role"), "/login") if user else None
+    return render_template("landing.html", user=user, portal_url=portal_url)
 
 
 @app.route("/login")

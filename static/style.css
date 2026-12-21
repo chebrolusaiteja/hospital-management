@@ -293,6 +293,33 @@ td {
 .modal-form { display: flex; flex-direction: column; gap: 10px; }
 .invoice-box { border: 1px solid var(--border); padding: 16px; border-radius: var(--radius-sm); background: var(--surface-2); }
 .legal-wrap { max-width: 720px; margin: 40px auto; padding: 0 20px; }
+.landing-nav {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.landing-nav-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.landing-main { max-width: 1040px; margin: 0 auto; padding: 48px 24px 24px; }
+.landing-hero { max-width: 680px; margin: 0 auto 48px; text-align: center; }
+.landing-hero h1 { font-size: 2.25rem; line-height: 1.2; margin-bottom: 14px; }
+.landing-lead { font-size: 1.05rem; color: var(--muted); margin: 0; }
+.landing-section { margin-bottom: 40px; }
+.landing-section h2 { margin-bottom: 16px; }
+.landing-rows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 768px) {
+  .landing-hero h1 { font-size: 1.7rem; }
+  .landing-rows { grid-template-columns: 1fr; }
+}
 .site-footer {
   margin-top: 28px;
   padding: 16px 28px;
