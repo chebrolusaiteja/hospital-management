@@ -1,5 +1,5 @@
 {% extends "base_portal.html" %}
-{% block title %}Doctor Portal — MediCore HMS{% endblock %}
+{% block title %}Doctor Portal. MediCore HMS{% endblock %}
 
 {% block sidebar %}
 <button class="nav-btn active" data-panel="my-appts">My Appointments</button>
@@ -30,30 +30,11 @@
       <tbody id="doc-appts-body"></tbody>
     </table>
   </div>
-  <div class="grid-2">
-    <div class="card">
-      <h3>Schedule &amp; Daily Appointment Cap</h3>
-      <form id="doc-sched-form" class="modal-form">
-        <label for="ds-limit" class="muted">Max Patients / Day</label>
-        <input type="number" id="ds-limit" min="1" max="100" value="20" required />
-        <label for="ds-notes" class="muted">Consultation Hours / Leave Notes</label>
-        <input type="text" id="ds-notes" placeholder="e.g. Mon-Fri 09:00-17:00" />
-        <button type="submit" class="btn primary">Save Schedule</button>
-      </form>
-    </div>
-    <div class="card">
-      <h3>Inpatient Ward Rounds</h3>
-      <table>
-        <thead><tr><th>Ward</th><th>Bed</th><th>Patient</th><th>Condition</th></tr></thead>
-        <tbody id="doc-rounds-body"></tbody>
-      </table>
-    </div>
-  </div>
 </section>
 
 <section id="panel-emergency" class="panel">
   <div class="card">
-    <h3>Emergency Queue (C Min-Heap)</h3>
+    <h3>Emergency Queue (Min-Heap)</h3>
     <div id="heap-out" class="dsa-visual"><p class="muted">Loading...</p></div>
   </div>
 </section>
@@ -97,12 +78,7 @@
     if (doc) {
       myDocId = doc.id;
       $("#doc-info").textContent = `${doc.name} • ${doc.specialization} • Status: ${doc.available ? "Available" : "Unavailable"}`;
-      $("#ds-limit").value = doc.daily_limit || 20;
-      $("#ds-notes").value = doc.schedule_notes || "";
     }
-    $("#doc-rounds-body").innerHTML = (data.admitted_patients || []).map((b) => `
-      <tr><td>${esc(b.ward)}</td><td><strong>${esc(b.bed_number)}</strong></td><td>${esc(b.patient_name)} (#${b.patient_id})</td><td>${esc(b.disease)}</td></tr>
-    `).join("") || `<tr><td colspan="4" class="muted">No admitted patients currently.</td></tr>`;
     allDocAppts = data.appointments;
     renderDocAppts();
     renderQueueReport("heap", await api("/api/queues/emergency"), $("#heap-out"));
@@ -112,7 +88,6 @@
     const cur = allDocAppts.find((x) => x.id === aid) || {};
     openModal(`Diagnosis, Rx & Lab Results — ${pname}`, `
       <form id="clin-form" class="modal-form">
-        <input id="cl-vitals" value="${esc(cur.vitals || "")}" placeholder="Vitals (e.g. BP 120/80, HR 72, Temp 98.6F, SpO2 99%)" />
         <input id="cl-diag" value="${esc(cur.diagnosis || "")}" placeholder="Diagnosis (e.g. Viral Fever)" required />
         <textarea id="cl-rx" rows="3" placeholder="Prescription (medicines, dosage, duration)" required>${esc(cur.prescription || "")}</textarea>
         <input id="cl-lab" value="${esc(cur.lab_test || "")}" placeholder="Lab Test Request (optional, e.g. CBC Blood Test)" />
@@ -125,7 +100,6 @@
       await api(`/api/doctor/appointments/${aid}/clinical`, {
         method: "PATCH",
         body: JSON.stringify({
-          vitals: $("#cl-vitals").value,
           diagnosis: $("#cl-diag").value,
           prescription: $("#cl-rx").value,
           lab_test: $("#cl-lab").value,
@@ -134,14 +108,7 @@
       });
       $("#modal-overlay").classList.add("hidden");
       toast("Clinical notes & lab results saved");
-      $("#doc-sched-form").onsubmit = async (e) => {
-    e.preventDefault();
-    await api("/api/doctor/schedule", { method: "PATCH", body: JSON.stringify({ daily_limit: $("#ds-limit").value, schedule_notes: $("#ds-notes").value }) });
-    toast("Schedule updated");
-    loadDoctorPortal();
-  };
-
-  loadDoctorPortal();
+      loadDoctorPortal();
     };
   };
 
@@ -154,9 +121,9 @@
         <p><strong>Date:</strong> ${a.appointment_date}</p>
         <p><strong>Doctor:</strong> ${esc($("#doc-info").textContent)}</p>
         <hr/>
-        <p><strong>Diagnosis:</strong> ${esc(a.diagnosis || "—")}</p>
-        <p><strong>Prescription (Rx):</strong> ${esc(a.prescription || "—")}</p>
-        ${a.lab_test ? `<p><strong>Lab Test:</strong> ${esc(a.lab_test)}${a.lab_result ? ` — <em>${esc(a.lab_result)}</em>` : ""}</p>` : ""}
+        <p><strong>Diagnosis:</strong> ${esc(a.diagnosis || "None")}</p>
+        <p><strong>Prescription (Rx):</strong> ${esc(a.prescription || "None")}</p>
+        ${a.lab_test ? `<p><strong>Lab Test:</strong> ${esc(a.lab_test)}${a.lab_result ? ` (${esc(a.lab_result)})` : ""}</p>` : ""}
       </div>
       <button class="btn primary no-print" style="margin-top:12px;" onclick="window.print()">Print Now</button>
     `);
@@ -165,14 +132,7 @@
   window.setStatus = async (id, status) => {
     await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
     toast(`Appointment marked ${status}`);
-    $("#doc-sched-form").onsubmit = async (e) => {
-    e.preventDefault();
-    await api("/api/doctor/schedule", { method: "PATCH", body: JSON.stringify({ daily_limit: $("#ds-limit").value, schedule_notes: $("#ds-notes").value }) });
-    toast("Schedule updated");
     loadDoctorPortal();
-  };
-
-  loadDoctorPortal();
   };
 
   window.viewHistory = async (pid, name) => {
@@ -188,20 +148,6 @@
     if (!myDocId) return;
     await api(`/api/doctors/${myDocId}/availability`, { method: "PATCH" });
     toast("Availability updated");
-    $("#doc-sched-form").onsubmit = async (e) => {
-    e.preventDefault();
-    await api("/api/doctor/schedule", { method: "PATCH", body: JSON.stringify({ daily_limit: $("#ds-limit").value, schedule_notes: $("#ds-notes").value }) });
-    toast("Schedule updated");
-    loadDoctorPortal();
-  };
-
-  loadDoctorPortal();
-  };
-
-  $("#doc-sched-form").onsubmit = async (e) => {
-    e.preventDefault();
-    await api("/api/doctor/schedule", { method: "PATCH", body: JSON.stringify({ daily_limit: $("#ds-limit").value, schedule_notes: $("#ds-notes").value }) });
-    toast("Schedule updated");
     loadDoctorPortal();
   };
 

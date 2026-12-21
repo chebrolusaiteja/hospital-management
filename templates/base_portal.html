@@ -5,10 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token }}" />
   <title>{% block title %}MediCore HMS{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=20261219f" />
+  <link rel="stylesheet" href="/static/style.css" />
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -18,7 +15,7 @@
     <div class="card modal-card">
       <div class="row-between">
         <h3 id="modal-title">Details</h3>
-        <button id="modal-close" class="btn no-print">✕</button>
+        <button id="modal-close" class="btn no-print" aria-label="Close modal">Close</button>
       </div>
       <div id="modal-body"></div>
     </div>
@@ -26,26 +23,15 @@
 
   <div class="layout">
     <aside class="sidebar">
-      <div class="brand" style="display:flex; align-items:center; gap:9px;">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <rect x="7" y="4" width="10" height="4" rx="2" opacity="0.55"/>
-          <rect x="5" y="10" width="14" height="4" rx="2" opacity="0.8"/>
-          <rect x="3" y="16" width="18" height="4" rx="2"/>
-        </svg>
-        MediCore HMS
-      </div>
+      <div class="brand">MediCore HMS</div>
       {% block sidebar %}{% endblock %}
     </aside>
 
     <div class="main-area">
       <header class="topbar">
         <div class="form-row">
-          <svg class="ecg-line" viewBox="0 0 90 26" aria-hidden="true">
-            <polyline points="0,14 20,14 26,6 32,22 38,2 44,24 50,14 90,14" />
-          </svg>
           <strong>{{ user.full_name }}</strong>
           <span class="badge">{{ user.role }}</span>
-          <span class="live-pill"><span class="live-dot"></span>Live</span>
         </div>
         <div class="form-row">
           <button id="theme-toggle" class="btn">Dark Mode</button>
@@ -55,43 +41,15 @@
       <main class="content">
         {% block content %}{% endblock %}
       </main>
+      <footer class="site-footer no-print">
+        <span>MediCore HMS</span>
+        <div class="form-row">
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/terms">Terms of Service</a>
+        </div>
+      </footer>
     </div>
   </div>
-
-  <div id="assistant-box" data-user-name="{{ user.full_name }}" class="card hidden no-print" style="position:fixed;bottom:76px;right:20px;width:min(360px,calc(100vw - 32px));z-index:60;box-shadow:0 16px 36px rgba(0,0,0,0.22);">
-    <div class="row-between" style="margin-bottom:8px;">
-      <strong>MediCore Care Assistant</strong>
-      <div class="form-row">
-        <select id="ast-lang" aria-label="Select assistant language" style="padding:4px 8px;font-size:0.82rem;">
-          <option value="en">English</option>
-          <option value="hi">हिन्दी (Hindi)</option>
-          <option value="te">తెలుగు (Telugu)</option>
-          <option value="ta">தமிழ் (Tamil)</option>
-          <option value="kn">ಕನ್ನಡ (Kannada)</option>
-          <option value="ml">മലയാളം (Malayalam)</option>
-          <option value="bn">বাংলা (Bengali)</option>
-          <option value="mr">मराठी (Marathi)</option>
-          <option value="gu">ગુજરાતી (Gujarati)</option>
-          <option value="pa">ਪੰਜਾਬੀ (Punjabi)</option>
-          <option value="es">Español</option>
-          <option value="fr">Français</option>
-          <option value="ar">العربية</option>
-        </select>
-        <button id="ast-close" class="btn" aria-label="Close assistant" style="padding:4px 10px;">✕</button>
-      </div>
-    </div>
-    <div id="ast-log" style="max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:10px;font-size:0.88rem;"></div>
-    <div class="form-row" style="margin-bottom:8px;">
-      <button type="button" class="btn ast-q" data-topic="book" style="font-size:0.78rem;padding:5px 9px;">Book Visit</button>
-      <button type="button" class="btn ast-q" data-topic="rx" style="font-size:0.78rem;padding:5px 9px;">Rx &amp; Labs</button>
-      <button type="button" class="btn ast-q" data-topic="emerg" style="font-size:0.78rem;padding:5px 9px;">Facilities</button>
-    </div>
-    <form id="ast-form" class="form-row">
-      <input id="ast-input" type="text" placeholder="Ask a question..." style="flex:1;min-width:0;" required />
-      <button type="submit" class="btn primary">Send</button>
-    </form>
-  </div>
-  <button id="ast-fab" class="btn primary no-print" aria-label="Open Multilingual Care Assistant" style="position:fixed;bottom:20px;right:20px;z-index:60;border-radius:999px;padding:11px 18px;box-shadow:0 8px 24px rgba(15,124,110,0.32);">Care Assistant</button>
 
   <script src="/static/common.js"></script>
   {% block scripts %}{% endblock %}

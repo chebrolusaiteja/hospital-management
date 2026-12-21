@@ -1,5 +1,5 @@
 {% extends "base_portal.html" %}
-{% block title %}Admin Command Center — MediCore HMS{% endblock %}
+{% block title %}Admin Command Center. MediCore HMS{% endblock %}
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 {% endblock %}
@@ -9,7 +9,6 @@
 <button class="nav-btn" data-panel="routing">Appointment Routing <span id="badge-routes" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="approvals">Staff Approvals <span id="badge-apps" class="badge warn">0</span></button>
 <button class="nav-btn" data-panel="beds">Beds &amp; Wards</button>
-<button class="nav-btn" data-panel="inventory">Pharmacy Inventory</button>
 <button class="nav-btn" data-panel="doctors">Doctors</button>
 <button class="nav-btn" data-panel="patients">Patients</button>
 <button class="nav-btn" data-panel="receptionists">Receptionists</button>
@@ -26,8 +25,6 @@
     <div class="card"><h3>Revenue Collected</h3><p id="st-revenue" class="stat-num">$0</p></div>
     <div class="card"><h3>Occupied Beds</h3><p id="st-beds" class="stat-num">0</p></div>
     <div class="card"><h3>Active Emergencies</h3><p id="st-emergencies" class="stat-num">0</p></div>
-    <div class="card"><h3>Unpaid Balance</h3><p id="st-unpaid" class="stat-num">$0</p></div>
-    <div class="card"><h3>Low Stock Meds</h3><p id="st-lowstock" class="stat-num">0</p></div>
   </div>
   <div class="card row-between">
     <strong>Export Hospital Reports</strong>
@@ -60,7 +57,7 @@
 <!-- Staff Approvals -->
 <section id="panel-approvals" class="panel">
   <div class="card">
-    <h3>Pending Doctor &amp; Receptionist Applications</h3>
+    <h3>Pending Doctor and Receptionist Applications</h3>
     <table>
       <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Specialization</th><th>License</th><th>Phone</th><th>Username</th><th>Decision</th></tr></thead>
       <tbody id="apps-body"></tbody>
@@ -79,7 +76,7 @@
     </form>
   </div>
   <div class="card">
-    <h3>Ward &amp; Bed Occupancy</h3>
+    <h3>Ward and Bed Occupancy</h3>
     <table>
       <thead><tr><th>Bed</th><th>Ward</th><th>Status</th><th>Assigned Patient</th><th>Action</th></tr></thead>
       <tbody id="beds-body"></tbody>
@@ -145,32 +142,10 @@
   </div>
 </section>
 
-<!-- Pharmacy Inventory -->
-<section id="panel-inventory" class="panel">
-  <div class="card">
-    <h3>Add or Update Medicine Stock</h3>
-    <form id="inv-form" class="form-row">
-      <input type="text" id="inv-name" placeholder="Medicine Name (e.g. Paracetamol 500mg)" style="flex:1;min-width:200px;" required />
-      <input type="text" id="inv-cat" placeholder="Category (e.g. Analgesic)" />
-      <input type="number" id="inv-stock" placeholder="Stock Qty" min="0" required />
-      <input type="text" id="inv-unit" placeholder="Unit (tabs/vials)" value="tabs" />
-      <input type="number" id="inv-reorder" placeholder="Reorder Level" value="20" min="1" />
-      <button type="submit" class="btn primary">Save Medicine</button>
-    </form>
-  </div>
-  <div class="card">
-    <h3>Pharmacy &amp; Medicine Inventory</h3>
-    <table>
-      <thead><tr><th>ID</th><th>Medicine</th><th>Category</th><th>Stock</th><th>Reorder Level</th><th>Status</th><th>Actions</th></tr></thead>
-      <tbody id="inv-body"></tbody>
-    </table>
-  </div>
-</section>
-
 <!-- Audit Log -->
 <section id="panel-audit" class="panel">
   <div class="card">
-    <h3>Recent Activity &amp; Audit Log</h3>
+    <h3>Recent Activity and Audit Log</h3>
     <table>
       <thead><tr><th>ID</th><th>User</th><th>Action</th><th>Timestamp</th></tr></thead>
       <tbody id="audit-body"></tbody>
@@ -223,6 +198,7 @@
         <td><span class="badge ${d.available ? "ok" : "off"}">${d.available ? "Available" : "Unavailable"}</span></td>
         <td class="form-row">
           <button class="btn" onclick="toggleDoc(${d.id})">Toggle</button>
+          ${d.user_id ? `<button class="btn" onclick="openResetPwd(${d.user_id}, '${esc(d.name)}')">Reset Password</button>` : ""}
         </td>
       </tr>
     `).join("");
@@ -271,6 +247,7 @@
         <td class="form-row">
           <button class="btn" onclick="editPatient(${p.id})">Edit</button>
           <button class="btn" onclick="viewHistory(${p.id}, '${esc(p.name)}')">History</button>
+          ${p.user_id ? `<button class="btn" onclick="openResetPwd(${p.user_id}, '${esc(p.email || p.name)}')">Reset Password</button>` : ""}
           <button class="btn danger" onclick="delPatient(${p.id})">Delete</button>
         </td>
       </tr>
@@ -306,30 +283,47 @@
     $("#rec-list-body").innerHTML = rows.map((r) => `
       <tr>
         <td>${r.id}</td><td>${esc(r.full_name || r.username)}</td><td>${esc(r.username)}</td><td>${esc(r.phone || "")}</td><td>${statusBadge(r.status)}</td>
+        <td><button class="btn" onclick="openResetPwd(${r.id}, '${esc(r.username)}')">Reset Password</button></td>
       </tr>
     `).join("");
   }
+
+  window.openResetPwd = (uid, label) => {
+    openModal(`Reset Password — ${label}`, `
+      <form id="rpwd-form" class="modal-form">
+        <input id="rpwd-val" type="password" placeholder="New Password (min 4 chars)" minlength="4" required />
+        <button type="submit" class="btn primary">Update Password</button>
+      </form>
+    `);
+    $("#rpwd-form").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await api(`/api/admin/users/${uid}/reset-password`, { method: "POST", body: JSON.stringify({ password: $("#rpwd-val").value }) });
+        $("#modal-overlay").classList.add("hidden");
+        toast(`Password updated for ${label}`);
+        loadAudit();
+      } catch (err) { toast(err.message, true); }
+    };
+  };
 
   window.assignBed = async (bid) => {
     await api(`/api/admin/beds/${bid}`, { method: "PATCH", body: JSON.stringify({ patient_id: $(`#bed-p-${bid}`).value || null }) });
     toast("Bed updated");
     loadAll();
   };
-  window.delBed = (bid) => {
-    confirmAction("Delete this unoccupied bed?", async () => {
-      try {
-        await api(`/api/admin/beds/${bid}`, { method: "DELETE" });
-        toast("Bed deleted");
-        loadAll();
-      } catch (err) { toast(err.message, true); }
-    });
-  };
-  window.cancelApptAdmin = (id) => {
-    confirmAction("Cancel this appointment?", async () => {
-      await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
-      toast("Appointment cancelled");
+  window.delBed = async (bid) => {
+    if (!confirm("Delete this unoccupied bed?")) return;
+    try {
+      await api(`/api/admin/beds/${bid}`, { method: "DELETE" });
+      toast("Bed deleted");
       loadAll();
-    });
+    } catch (err) { toast(err.message, true); }
+  };
+  window.cancelApptAdmin = async (id) => {
+    if (!confirm("Cancel this appointment?")) return;
+    await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
+    toast("Appointment cancelled");
+    loadAll();
   };
   window.routeAppt = async (id) => {
     await api(`/api/appointments/${id}/route`, { method: "PATCH", body: JSON.stringify({ doctor_id: $(`#rt-${id}`).value }) });
@@ -362,12 +356,11 @@
     toast("Doctor availability updated");
     loadDoctors();
   };
-  window.delPatient = (id) => {
-    confirmAction("Delete this patient and their appointments?", async () => {
-      await api(`/api/patients/${id}`, { method: "DELETE" });
-      toast("Patient deleted");
-      loadAll();
-    });
+  window.delPatient = async (id) => {
+    if (!confirm("Delete this patient and their appointments?")) return;
+    await api(`/api/patients/${id}`, { method: "DELETE" });
+    toast("Patient deleted");
+    loadAll();
   };
   window.editPatient = (id) => {
     const p = patientsCache.find((x) => x.id === id);
@@ -421,42 +414,9 @@
   $("#a-search").oninput = loadAppts;
   $("#p-search").oninput = loadPatients;
 
-  async function loadInventory() {
-    const rows = await api("/api/admin/inventory");
-    $("#inv-body").innerHTML = rows.map((m) => `
-      <tr>
-        <td class="tabular">#${m.id}</td>
-        <td><strong>${esc(m.name)}</strong></td>
-        <td>${esc(m.category)}</td>
-        <td class="tabular">${m.stock} ${esc(m.unit)}</td>
-        <td class="tabular">${m.reorder_level} ${esc(m.unit)}</td>
-        <td>${m.stock <= m.reorder_level ? '<span class="badge err">Low Stock</span>' : '<span class="badge ok">In Stock</span>'}</td>
-        <td class="form-row">
-          <button class="btn" onclick="restockMed(${m.id}, ${m.stock + 50})">+50</button>
-          <button class="btn danger" onclick="delMed(${m.id})">Delete</button>
-        </td>
-      </tr>
-    `).join("") || `<tr><td colspan="7" class="muted">No medicines in inventory yet.</td></tr>`;
-  }
-  window.restockMed = async (id, qty) => { await api(`/api/admin/inventory/${id}`, { method: "PATCH", body: JSON.stringify({ stock: qty }) }); toast("Stock updated"); loadAll(); };
-  window.delMed = async (id) => { await api(`/api/admin/inventory/${id}`, { method: "DELETE" }); toast("Medicine removed"); loadAll(); };
-  $("#inv-form").onsubmit = async (e) => {
-    e.preventDefault();
-    await api("/api/admin/inventory", { method: "POST", body: JSON.stringify({ name: $("#inv-name").value, category: $("#inv-cat").value || "General", stock: $("#inv-stock").value, unit: $("#inv-unit").value || "tabs", reorder_level: $("#inv-reorder").value || 20 }) });
-    e.target.reset();
-    toast("Medicine saved");
-    loadAll();
-  };
-
-  async function loadAnalytics() {
-    const an = await api("/api/admin/analytics");
-    $("#st-unpaid").textContent = `$${Number(an.unpaid_balance || 0).toFixed(2)}`;
-    $("#st-lowstock").textContent = an.low_stock_count || 0;
-  }
-
   async function loadAll() {
     await Promise.all([loadDoctors(), loadPatients()]);
-    await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadReceptionists(), loadInventory(), loadAnalytics()]);
+    await Promise.all([loadOverview(), loadAppts(), loadApps(), loadBeds(), loadAudit(), loadReceptionists()]);
   }
   loadAll();
 </script>

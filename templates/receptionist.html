@@ -1,5 +1,5 @@
 {% extends "base_portal.html" %}
-{% block title %}Receptionist Portal — MediCore HMS{% endblock %}
+{% block title %}Receptionist Portal. MediCore HMS{% endblock %}
 
 {% block sidebar %}
 <button class="nav-btn active" data-panel="queues">Emergency &amp; OPD</button>
@@ -13,7 +13,7 @@
 <section id="panel-queues" class="panel active">
   <div class="grid-2">
     <div class="card">
-      <h3>Emergency Queue (C Min-Heap)</h3>
+      <h3>Emergency Queue (Min-Heap)</h3>
       <div class="form-row" style="margin-bottom:12px;">
         <input type="number" id="heap-prio" placeholder="Severity (1=High)" min="1" max="10" value="2" />
         <input type="text" id="heap-name" placeholder="Patient Name" />
@@ -23,7 +23,7 @@
       <div id="heap-out" class="dsa-visual"></div>
     </div>
     <div class="card">
-      <h3>OPD Token Queue (C Linked List)</h3>
+      <h3>OPD Token Queue (Linked List)</h3>
       <div class="form-row" style="margin-bottom:12px;">
         <input type="text" id="opd-name" placeholder="Patient Name" />
         <button id="opd-enq" class="btn primary">Issue Token</button>
@@ -36,7 +36,7 @@
 
 <section id="panel-walkin" class="panel">
   <div class="card">
-    <h3>One-Click Walk-In Check-In + OPD Token</h3>
+    <h3>One-Click Walk-In Check-In and OPD Token</h3>
     <p class="muted">Registers the patient in PostgreSQL and immediately issues an OPD Token via the C queue.</p>
     <form id="walkin-form" class="form-row">
       <input type="text" id="wk-name" placeholder="Patient Name" required />
@@ -173,12 +173,11 @@
     toast("Appointment routed to doctor");
     loadReceptionist();
   };
-  window.cancelApptRec = (id) => {
-    confirmAction("Cancel this appointment?", async () => {
-      await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
-      toast("Appointment cancelled");
-      loadReceptionist();
-    });
+  window.cancelApptRec = async (id) => {
+    if (!confirm("Cancel this appointment?")) return;
+    await api(`/api/appointments/${id}`, { method: "PATCH", body: JSON.stringify({ status: "Cancelled" }) });
+    toast("Appointment cancelled");
+    loadReceptionist();
   };
 
   $("#walkin-form").onsubmit = async (e) => {

@@ -4,72 +4,76 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token }}" />
-  <title>Create Account — MediCore HMS</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=20261219d" />
+  <title>Create Account. MediCore HMS</title>
+  <link rel="stylesheet" href="/static/style.css" />
   {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 </head>
 <body>
   <div id="toast-container"></div>
-  <div class="auth-wrap">
-    <header class="cairn-nav">
-      <div class="brand" style="display:flex; align-items:center; gap:9px; font-weight:800;">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <rect x="7" y="4" width="10" height="4" rx="2" opacity="0.55"/>
-          <rect x="5" y="10" width="14" height="4" rx="2" opacity="0.8"/>
-          <rect x="3" y="16" width="18" height="4" rx="2"/>
-        </svg>
-        MediCore HMS
+  <main class="auth-wrap">
+    <section class="auth-card">
+      <h1>Create Account</h1>
+      <p class="muted">Patients activate immediately. Doctor and Receptionist applications are reviewed by an administrator.</p>
+      <div class="role-tabs">
+        <button type="button" class="role-tab active" data-role="Patient">Patient</button>
+        <button type="button" class="role-tab" data-role="Doctor">Doctor</button>
+        <button type="button" class="role-tab" data-role="Receptionist">Receptionist</button>
       </div>
-      <a href="/login" class="btn" style="border-radius:999px;">Sign In</a>
-    </header>
-
-    <section class="cairn-window">
-      <svg class="cairn-ridges" viewBox="0 0 1200 500" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 360 Q280 280 560 340 T1200 310 L1200 500 L0 500 Z" fill="#233734"/>
-        <path d="M0 400 Q340 330 680 390 T1200 370 L1200 500 L0 500 Z" fill="#172422"/>
-        <path d="M0 440 Q400 390 800 435 T1200 420 L1200 500 L0 500 Z" fill="#100d0b"/>
-      </svg>
-
-      <div class="cairn-inner">
-        <div class="cairn-hero">
-          <h1>Join MediCore HMS</h1>
-          <p>Patients get instant access. Doctor &amp; Receptionist applications are reviewed by Admin.</p>
+      <form id="reg-form" class="auth-form">
+        <div class="field">
+          <label for="r-name">Full Name</label>
+          <input type="text" id="r-name" required />
         </div>
-
-        <div class="auth-card" style="margin:0 auto;">
-          <div class="role-tabs" style="margin-top:0;">
-            <button type="button" class="role-tab active" data-role="Patient">Patient</button>
-            <button type="button" class="role-tab" data-role="Doctor">Doctor</button>
-            <button type="button" class="role-tab" data-role="Receptionist">Receptionist</button>
+        <div class="field">
+          <label for="r-phone">Phone Number</label>
+          <input type="text" id="r-phone" />
+        </div>
+        <div id="patient-fields" class="auth-form" style="margin:0;">
+          <div class="form-row">
+            <div class="field" style="flex:1;">
+              <label for="r-age">Age</label>
+              <input type="number" id="r-age" value="25" />
+            </div>
+            <div class="field" style="flex:1;">
+              <label for="r-gender">Gender</label>
+              <select id="r-gender"><option>Male</option><option>Female</option><option>Other</option></select>
+            </div>
           </div>
-          <form id="reg-form" class="auth-form">
-            <input type="text" id="r-name" placeholder="Full Name" required />
-            <input type="text" id="r-phone" placeholder="Phone Number" />
-            <div id="patient-fields" class="auth-form" style="margin:0;">
-              <div class="form-row">
-                <input type="number" id="r-age" placeholder="Age" value="25" />
-                <select id="r-gender"><option>Male</option><option>Female</option><option>Other</option></select>
-              </div>
-              <input type="text" id="r-disease" placeholder="Primary Health Concern (optional)" />
-            </div>
-            <div id="doctor-fields" class="auth-form hidden" style="margin:0;">
-              <input type="text" id="r-spec" placeholder="Specialization (e.g. Cardiology)" />
-              <input type="text" id="r-license" placeholder="Medical License Number" />
-            </div>
-            <input type="email" id="r-email" placeholder="Email Address (used to sign in)" autocomplete="email" required />
-            <input type="text" id="r-user" class="hidden" placeholder="Choose Username" autocomplete="username" />
-            <input type="password" id="r-pass" placeholder="Choose Password" autocomplete="new-password" required />
-            {% if turnstile_site_key %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="signup"></div>{% endif %}
-            <button type="submit" class="btn primary" id="reg-btn">Create Patient Account</button>
-          </form>
-          <p class="muted" style="margin-top:16px;">Already have an account? <a href="/login">Sign in →</a></p>
+          <div class="field">
+            <label for="r-disease">Primary Health Concern (optional)</label>
+            <input type="text" id="r-disease" />
+          </div>
         </div>
-      </div>
+        <div id="doctor-fields" class="auth-form hidden" style="margin:0;">
+          <div class="field">
+            <label for="r-spec">Specialization</label>
+            <input type="text" id="r-spec" placeholder="e.g. Cardiology" />
+          </div>
+          <div class="field">
+            <label for="r-license">Medical License Number</label>
+            <input type="text" id="r-license" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="r-email">Email Address</label>
+          <input type="email" id="r-email" autocomplete="email" required />
+        </div>
+        <div class="field hidden" id="r-user-wrap">
+          <label for="r-user">Username</label>
+          <input type="text" id="r-user" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="r-pass">Password</label>
+          <input type="password" id="r-pass" autocomplete="new-password" required />
+        </div>
+        {% if turnstile_site_key %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="signup"></div>{% endif %}
+        <button type="submit" class="btn primary" id="reg-btn">Create Patient Account</button>
+      </form>
+      <p class="muted" style="margin-top:16px;">Already have an account? <a href="/login">Sign in</a></p>
+      <p class="muted" style="font-size:0.8rem;"><a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Service</a></p>
     </section>
-  </div>
+  </main>
+
   <script src="/static/common.js"></script>
   <script>
     let selectedRole = "Patient";
@@ -80,7 +84,7 @@
         selectedRole = b.dataset.role;
         $("#patient-fields").classList.toggle("hidden", selectedRole !== "Patient");
         $("#doctor-fields").classList.toggle("hidden", selectedRole !== "Doctor");
-        $("#r-user").classList.toggle("hidden", selectedRole === "Patient");
+        $("#r-user-wrap").classList.toggle("hidden", selectedRole === "Patient");
         $("#r-user").required = selectedRole !== "Patient";
         $("#reg-btn").textContent = selectedRole === "Patient" ? "Create Patient Account" : `Submit ${selectedRole} Application`;
       };
@@ -108,9 +112,7 @@
         });
         toast(res.message);
         setTimeout(() => (location.href = "/login"), 1200);
-      } catch (err) {
-        toast(err.message, true);
-      }
+      } catch (err) { toast(err.message, true); }
     };
   </script>
 </body>
