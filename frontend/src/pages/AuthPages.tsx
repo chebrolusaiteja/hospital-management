@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { ArrowLeft, KeyRound, Lock, UserPlus } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { api, refreshCsrf } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -81,9 +82,8 @@ export function LoginPage({
 
         <Card>
           <CardHeader>
-            <div className="flex items-center gap-2 text-accent">
-              <Lock className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-              <span className="font-mono text-sm font-semibold">MediCore HMS</span>
+            <div className="mb-1">
+              <BrandLogo />
             </div>
             <h1 className="text-2xl font-bold tracking-tight">
               {forgotMode ? "Reset your password" : "Sign in to your portal"}
@@ -242,9 +242,8 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
 
         <Card>
           <CardHeader>
-            <div className="flex items-center gap-2 text-accent">
-              <UserPlus className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-              <span className="font-mono text-sm font-semibold">MediCore HMS</span>
+            <div className="mb-1">
+              <BrandLogo />
             </div>
             <h1 className="text-2xl font-bold tracking-tight">Create an account</h1>
             <CardDescription>
@@ -387,9 +386,8 @@ export function ResetPasswordPage({ token, onNavigate }: { token: string; onNavi
       <div className="mx-auto max-w-md space-y-6">
         <Card>
           <CardHeader>
-            <div className="flex items-center gap-2 text-accent">
-              <KeyRound className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-              <span className="font-mono text-sm font-semibold">MediCore HMS</span>
+            <div className="mb-1">
+              <BrandLogo />
             </div>
             <h1 className="text-2xl font-bold tracking-tight">Set a new password</h1>
           </CardHeader>
@@ -441,7 +439,7 @@ export function LegalPage({ kind, onNavigate }: { kind: "privacy" | "terms"; onN
             <h1 className="text-2xl font-bold">
               {kind === "privacy" ? "Privacy Policy (Draft)" : "Terms of Service (Draft)"}
             </h1>
-            <CardDescription>MediCore HMS — Hospital Management System</CardDescription>
+            <CardDescription>Anshinkan — Clinical Hospital Operations</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm text-text-muted max-w-prose">
             <p>

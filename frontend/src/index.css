@@ -116,6 +116,37 @@
   animation: enter-up 200ms ease-out both;
 }
 
+@keyframes intro-wordmark-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes intro-hairline-in {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+.intro-wordmark {
+  animation: intro-wordmark-in 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.intro-hairline {
+  transform-origin: center;
+  animation: intro-hairline-in 360ms cubic-bezier(0.16, 1, 0.3, 1) 90ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

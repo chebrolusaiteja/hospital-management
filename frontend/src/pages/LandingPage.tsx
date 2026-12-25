@@ -1,4 +1,5 @@
-import { ArrowRight, CalendarCheck, ClipboardList, HeartPulse, ShieldCheck } from "lucide-react";
+import { ArrowRight, CalendarCheck, ClipboardList, ShieldCheck } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -43,15 +44,7 @@ export function LandingPage({ user, onNavigate }: LandingPageProps) {
     <div className="min-h-screen bg-bg-default text-text-primary">
       <header className="border-b border-border bg-bg-surface">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-on-accent">
-              <HeartPulse className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
-            </div>
-            <div>
-              <span className="font-mono text-base font-bold tracking-tight">MediCore HMS</span>
-              <p className="text-xs text-text-muted">Clinical Operations &amp; Triage</p>
-            </div>
-          </div>
+          <BrandLogo subtitle="Clinical Operations & Triage" />
 
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("/queue-display")}>
@@ -87,7 +80,7 @@ export function LandingPage({ user, onNavigate }: LandingPageProps) {
               Coordinated hospital intake, triage, and ward operations.
             </h1>
             <p className="max-w-prose text-base text-text-muted">
-              MediCore HMS connects patient booking, receptionist token routing, doctor checkups, ICU transfers,
+              Anshinkan connects patient booking, receptionist token routing, doctor checkups, ICU transfers,
               and pharmacy catalogs on a single C-backed queue and PostgreSQL record.
             </p>
             <div className="flex flex-wrap gap-3 pt-2">
@@ -147,7 +140,7 @@ export function LandingPage({ user, onNavigate }: LandingPageProps) {
 
       <footer className="border-t border-border bg-bg-surface">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-sm text-text-muted sm:px-6">
-          <span>MediCore HMS — Hospital Management System</span>
+          <span>Anshinkan — Clinical Hospital Operations</span>
           <div className="flex items-center gap-4">
             <Button type="button" variant="link" onClick={() => onNavigate("/privacy")}>
               Privacy Policy

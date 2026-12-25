@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, refreshCsrf } from "@/lib/api";
 import { LoadingPanel, PermissionDeniedState } from "@/components/PortalShell";
+import { PreLandingIntro, shouldShowPreLandingIntro } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { LandingPage } from "@/pages/LandingPage";
 import { LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from "@/pages/AuthPages";
@@ -15,6 +16,7 @@ export function App() {
   const [path, setPath] = useState(window.location.pathname + window.location.search);
   const [user, setUser] = useState<User | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
+  const [showIntro, setShowIntro] = useState(() => shouldShowPreLandingIntro());
 
   useEffect(() => {
     const onPop = () => setPath(window.location.pathname + window.location.search);
@@ -59,7 +61,14 @@ export function App() {
     );
   }
 
-  if (pathname === "/") return <LandingPage user={user} onNavigate={navigate} />;
+  if (pathname === "/") {
+    return (
+      <>
+        {showIntro && <PreLandingIntro onComplete={() => setShowIntro(false)} />}
+        <LandingPage user={user} onNavigate={navigate} />
+      </>
+    );
+  }
   if (pathname === "/login") {
     return (
       <LoginPage

@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from "react";
 import {
-  Activity,
   Languages,
   LogOut,
   Moon,
@@ -9,6 +8,7 @@ import {
   Sun,
   WifiOff,
 } from "lucide-react";
+import { BrandMark } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
@@ -80,8 +80,8 @@ export function PortalShell({
         <header className="sticky top-0 z-30 border-b border-border bg-bg-surface">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-accent text-on-accent">
-                <Activity className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center text-text-primary">
+                <BrandMark className="h-9 w-9" />
               </div>
               <div className="min-w-0">
                 <h1 className="truncate text-lg sm:text-xl font-bold tracking-tight">{title}</h1>

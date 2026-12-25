@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, RefreshCw, Tv } from "lucide-react";
+import { ArrowLeft, RefreshCw } from "lucide-react";
+import { BrandMark } from "@/components/BrandLogo";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -49,8 +50,8 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
       <div className="mx-auto max-w-6xl space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-accent text-on-accent">
-              <Tv className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+            <div className="flex h-10 w-10 items-center justify-center text-text-primary">
+              <BrandMark className="h-9 w-9" />
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight">Live Waiting Hall Display</h1>
