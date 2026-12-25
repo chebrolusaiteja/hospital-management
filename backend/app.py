@@ -669,6 +669,22 @@ def login_required(roles=None):
             user = session.get("user")
             if not user:
                 return jsonify({"error": "Authentication required"}), 401
+            uid = user.get("id")
+            if uid:
+                ckey = f"user_active:{uid}"
+                active_ok = cache_get(ckey, ttl=15)
+                if active_ok is None:
+                    with db_cursor() as (conn, cur):
+                        cur.execute(
+                            "SELECT COALESCE(is_active, TRUE) AS is_active, status FROM users WHERE id = %s",
+                            (uid,),
+                        )
+                        u = cur.fetchone()
+                    active_ok = bool(u and u["is_active"] and u["status"] == "Approved")
+                    cache_set(ckey, active_ok)
+                if not active_ok:
+                    session.clear()
+                    return jsonify({"error": "Account is inactive or not approved"}), 401
             if roles and user.get("role") not in roles:
                 return jsonify({"error": "Insufficient permissions"}), 403
             return fn(*args, **kwargs)
@@ -1661,7 +1677,15 @@ def assign_icu_bed():
 @app.route("/api/icu/release-patient-bed/<int:pid>", methods=["POST"])
 @login_required(roles=["Admin", "Doctor", "Receptionist"])
 def release_patient_bed(pid):
+    user = session["user"]
     with db_cursor(commit=True) as (conn, cur):
+        if user["role"] == "Doctor":
+            cur.execute(
+                "SELECT 1 FROM appointments WHERE patient_id = %s AND doctor_id = %s LIMIT 1",
+                (pid, user.get("doctor_id")),
+            )
+            if not cur.fetchone():
+                return jsonify({"error": "Forbidden: patient is not assigned to you"}), 403
         cur.execute("UPDATE beds SET patient_id = NULL, status = 'Available' WHERE patient_id = %s RETURNING bed_number, ward", (pid,))
         released = cur.fetchall()
         cur.execute("UPDATE appointments SET icu_requested = FALSE WHERE patient_id = %s AND icu_requested = TRUE", (pid,))
@@ -2475,8 +2499,18 @@ def modify_patient(pid):
 @app.route("/api/patients/<int:pid>/history")
 @login_required(roles=["Admin", "Doctor", "Receptionist"])
 def patient_history(pid):
+    user = session["user"]
     conn = get_db()
     cur = conn.cursor()
+    if user["role"] == "Doctor":
+        cur.execute(
+            "SELECT 1 FROM appointments WHERE patient_id = %s AND doctor_id = %s LIMIT 1",
+            (pid, user.get("doctor_id")),
+        )
+        if not cur.fetchone():
+            cur.close()
+            conn.close()
+            return jsonify({"error": "Forbidden: patient is not assigned to you"}), 403
     cur.execute("""
         SELECT a.id, a.appointment_date, a.status, a.notes, a.diagnosis, a.prescription, a.lab_test, a.lab_result,
                COALESCE(d.name, 'Unassigned') AS doctor_name, COALESCE(d.specialization, 'Pending Routing') AS specialization
