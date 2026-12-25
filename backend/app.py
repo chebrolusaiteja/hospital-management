@@ -1954,6 +1954,7 @@ def admin_inventory():
             )
             row = cur.fetchone()
             log_audit(cur, session["user"]["username"], f"Added catalog item {name} (INR {price:.2f})")
+        cache_invalidate("pharmacy:")
         return jsonify(row), 201
     with db_cursor() as (conn, cur):
         cur.execute("SELECT *, (quantity > 0) AS in_stock FROM inventory_items ORDER BY category ASC, name ASC, id ASC")
@@ -1971,6 +1972,7 @@ def admin_inventory_item(iid):
             if not row:
                 return jsonify({"error": "Item not found"}), 404
             log_audit(cur, session["user"]["username"], f"Deleted catalog item {row['name']}")
+            cache_invalidate("pharmacy:")
             return jsonify({"deleted": iid})
         d = request.get_json(force=True)
         qty = max(0, int(d.get("quantity") or 0))
@@ -2369,6 +2371,7 @@ def modify_patient(pid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -2480,6 +2483,7 @@ def toggle_doctor_availability(did):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -2690,6 +2694,7 @@ def pay_appointment(aid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -2713,6 +2718,7 @@ def update_appointment_status(aid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -2926,6 +2932,7 @@ def save_clinical_notes(aid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -3283,6 +3290,7 @@ def update_patient_profile():
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
