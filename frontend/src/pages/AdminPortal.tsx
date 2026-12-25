@@ -103,6 +103,9 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   const [dnExp, setDnExp] = useState("5");
   const [dnPhone, setDnPhone] = useState("");
   const [dnEmail, setDnEmail] = useState("");
+  const [dnSlot, setDnSlot] = useState("Morning (09:00-14:00)");
+  const [dnDays, setDnDays] = useState("Mon-Sat");
+  const [dnCap, setDnCap] = useState("25");
 
   // Add Receptionist
   const [rnName, setRnName] = useState("");
@@ -301,7 +304,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   async function handleAddDoctor(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await api("/api/admin/doctors", {
+      const res = await api<{ email_sent?: boolean }>("/api/admin/doctors", {
         method: "POST",
         body: JSON.stringify({
           name: dnName,
@@ -309,13 +312,23 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
           experience_years: dnExp,
           phone: dnPhone,
           email: dnEmail,
+          shift_slot: dnSlot,
+          shift_days: dnDays,
+          daily_capacity: dnCap,
         }),
       });
       setDnName("");
       setDnSpec("");
       setDnPhone("");
       setDnEmail("");
-      notify("Doctor added and password setup link sent.");
+      setDnSlot("Morning (09:00-14:00)");
+      setDnDays("Mon-Sat");
+      setDnCap("25");
+      notify(
+        res.email_sent
+          ? "Doctor added and full onboarding details emailed via Resend."
+          : "Doctor added. They can set their password on Sign In."
+      );
       loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not add doctor.", "error");
@@ -823,7 +836,17 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                 <div className="space-y-1"><Label htmlFor="dn-exp">Experience (years)</Label><Input id="dn-exp" type="number" value={dnExp} onChange={(e) => setDnExp(e.target.value)} required /></div>
                 <div className="space-y-1"><Label htmlFor="dn-phone">Phone</Label><Input id="dn-phone" value={dnPhone} onChange={(e) => setDnPhone(e.target.value)} /></div>
                 <div className="space-y-1 sm:col-span-2"><Label htmlFor="dn-email">Email</Label><Input id="dn-email" type="email" value={dnEmail} onChange={(e) => setDnEmail(e.target.value)} required /></div>
-                <div className="sm:col-span-3"><Button type="submit">Add doctor</Button></div>
+                <div className="space-y-1">
+                  <Label htmlFor="dn-slot">Shift timings</Label>
+                  <Select id="dn-slot" value={dnSlot} onChange={(e) => setDnSlot(e.target.value)}>
+                    <option value="Morning (09:00-14:00)">Morning (09:00-14:00)</option>
+                    <option value="Afternoon (14:00-19:00)">Afternoon (14:00-19:00)</option>
+                    <option value="Night (19:00-23:00)">Night (19:00-23:00)</option>
+                  </Select>
+                </div>
+                <div className="space-y-1"><Label htmlFor="dn-days">Working days</Label><Input id="dn-days" value={dnDays} onChange={(e) => setDnDays(e.target.value)} required /></div>
+                <div className="space-y-1"><Label htmlFor="dn-cap">Daily capacity</Label><Input id="dn-cap" type="number" min={1} max={200} value={dnCap} onChange={(e) => setDnCap(e.target.value)} required /></div>
+                <div className="sm:col-span-3"><Button type="submit">Add doctor &amp; send email</Button></div>
               </form>
             </CardContent>
           </Card>

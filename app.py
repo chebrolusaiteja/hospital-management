@@ -307,6 +307,7 @@ def init_db():
         ALTER TABLE users ADD COLUMN IF NOT EXISTS doctor_id INT REFERENCES doctors(id) ON DELETE SET NULL;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS experience_years INT DEFAULT 0;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS needs_password_setup BOOLEAN DEFAULT FALSE;
 
         CREATE TABLE IF NOT EXISTS password_resets (
             id SERIAL PRIMARY KEY,
@@ -890,10 +891,58 @@ def complete_password_reset():
         pr = cur.fetchone()
         if not pr:
             return jsonify({"error": "Reset link is invalid or expired"}), 400
-        cur.execute("UPDATE users SET password_hash = %s WHERE id = %s", (generate_password_hash(new_pwd), pr["user_id"]))
+        cur.execute("UPDATE users SET password_hash = %s, needs_password_setup = FALSE WHERE id = %s", (generate_password_hash(new_pwd), pr["user_id"]))
         cur.execute("UPDATE password_resets SET used = TRUE WHERE id = %s", (pr["id"],))
         log_audit(cur, f"user:{pr['user_id']}", "Completed email password reset")
     return jsonify({"message": "Password updated! You can sign in now."})
+
+
+@app.route("/api/auth/check-account", methods=["POST"])
+def auth_check_account():
+    d = request.get_json(force=True)
+    identifier = (d.get("email") or "").strip()
+    if not identifier:
+        return jsonify({"error": "Email is required"}), 400
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            "SELECT id, full_name, role, status, COALESCE(needs_password_setup, FALSE) AS needs_password_setup FROM users WHERE LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s) LIMIT 1",
+            (identifier, identifier),
+        )
+        u = cur.fetchone()
+    if not u:
+        return jsonify({"exists": False, "needs_password_setup": False})
+    return jsonify({
+        "exists": True,
+        "needs_password_setup": bool(u["needs_password_setup"]),
+        "full_name": u.get("full_name") or "",
+        "role": u.get("role") or "",
+        "status": u.get("status") or "",
+    })
+
+
+@app.route("/api/auth/setup-password", methods=["POST"])
+def auth_setup_password():
+    d = request.get_json(force=True)
+    identifier = (d.get("email") or "").strip()
+    new_pwd = d.get("password") or ""
+    if not identifier or len(new_pwd) < 4:
+        return jsonify({"error": "Valid email and password (min 4 chars) required"}), 400
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            """
+            UPDATE users
+            SET password_hash = %s, needs_password_setup = FALSE
+            WHERE (LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s))
+              AND COALESCE(needs_password_setup, FALSE) = TRUE
+            RETURNING id, username, role
+            """,
+            (generate_password_hash(new_pwd), identifier, identifier),
+        )
+        row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "Password is already set for this account, or account was not found. Please sign in normally."}), 400
+        log_audit(cur, row["username"], f"Completed first-time password setup ({row['role']})")
+    return jsonify({"message": "Password created! You can sign in now."})
 
 
 # ---------- Admin: Approvals, Doctors, Beds, Audit, Export ----------
@@ -944,14 +993,29 @@ def decide_application(uid):
     if target_email:
         login_url = f"{request.host_url.rstrip('/')}/login"
         if decision == "Approved":
-            spec_line = f"Specialization: {u['specialization']}\n" if u.get("specialization") else ""
+            details_block = ""
+            if u["role"] == "Doctor" and doc_id:
+                with db_cursor() as (_c2, cur2):
+                    cur2.execute("SELECT name, specialization, phone, experience_years, shift_slot, shift_days, daily_capacity FROM doctors WHERE id = %s", (doc_id,))
+                    doc_info = cur2.fetchone()
+                if doc_info:
+                    details_block = (
+                        f"Doctor Name: {doc_info['name']}\n"
+                        f"Specialization: {doc_info['specialization']}\n"
+                        f"Experience: {doc_info['experience_years']} years\n"
+                        f"Phone: {doc_info['phone'] or 'N/A'}\n"
+                        f"Shift Timings: {doc_info.get('shift_slot') or 'Morning (09:00-14:00)'} ({doc_info.get('shift_days') or 'Mon-Sat'})\n"
+                        f"Daily Capacity: {doc_info.get('daily_capacity') or 25} patients/day\n"
+                    )
+            elif u.get("specialization"):
+                details_block = f"Specialization: {u['specialization']}\n"
             email_sent = send_resend_email(
                 target_email,
                 f"Anshinkan — {u['role']} Application Approved",
                 f"Hello {u.get('full_name') or u['username']},\n\n"
-                f"Your {u['role']} application to join Anshinkan has been Approved by Admin.\n"
-                f"{spec_line}"
-                f"Username: {u['username']}\n"
+                f"Your {u['role']} application to join Anshinkan has been Approved by Admin.\n\n"
+                f"{details_block}"
+                f"Email / Username: {target_email} ({u['username']})\n"
                 f"Sign in here: {login_url}\n\n"
                 f"— Anshinkan",
             )
@@ -989,24 +1053,49 @@ def admin_create_doctor():
     spec = d.get("specialization", "").strip()
     phone = d.get("phone", "").strip()
     exp_years = max(0, int(d.get("experience_years") or 0)) if str(d.get("experience_years") or "").isdigit() else 0
-    if not username or not name or not spec:
-        return jsonify({"error": "Name, specialization, and email/username are required"}), 400
+    shift_slot = (d.get("shift_slot") or "Morning (09:00-14:00)").strip()
+    shift_days = (d.get("shift_days") or "Mon-Sat").strip()
+    daily_cap = max(1, min(200, int(d.get("daily_capacity") or 25))) if str(d.get("daily_capacity") or "").isdigit() else 25
+    if not email or "@" not in email or not name or not spec:
+        return jsonify({"error": "Name, specialization, and a valid email are required"}), 400
     temp_pwd = secrets.token_urlsafe(24)
+    email_sent = False
     with db_cursor(commit=True) as (conn, cur):
-        if email:
-            cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s)", (email,))
-            if cur.fetchone():
-                return jsonify({"error": "An account with this email already exists"}), 409
-        cur.execute("INSERT INTO doctors (name, specialization, phone, experience_years) VALUES (%s, %s, %s, %s) RETURNING *", (name, spec, phone, exp_years))
+        cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s)", (email, username))
+        if cur.fetchone():
+            return jsonify({"error": "An account with this email already exists"}), 409
+        cur.execute(
+            "INSERT INTO doctors (name, specialization, phone, experience_years, shift_slot, shift_days, daily_capacity) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING *",
+            (name, spec, phone, exp_years, shift_slot, shift_days, daily_cap),
+        )
         doc = cur.fetchone()
         cur.execute(
-            "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, doctor_id, experience_years) VALUES (%s, %s, %s, 'Doctor', 'Approved', %s, %s, %s, %s, %s) RETURNING id",
-            (username, email or None, generate_password_hash(temp_pwd), name, spec, phone, doc["id"], exp_years),
+            "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, doctor_id, experience_years, needs_password_setup) VALUES (%s, %s, %s, 'Doctor', 'Approved', %s, %s, %s, %s, %s, TRUE) RETURNING id",
+            (username, email, generate_password_hash(temp_pwd), name, spec, phone, doc["id"], exp_years),
         )
         uid = cur.fetchone()["id"]
-        send_setup_link(cur, uid, email or (username if "@" in username else None))
+        raw_token = secrets.token_urlsafe(32)
+        tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+        cur.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '24 hours')", (uid, tok_hash))
+        setup_url = f"{request.host_url.rstrip('/')}/reset-password?token={raw_token}"
+        email_sent = send_resend_email(
+            email,
+            f"Anshinkan — Welcome Dr. {name} (Account & Schedule Details)",
+            f"Hello {name},\n\n"
+            f"Your Doctor profile has been created on Anshinkan by Admin.\n\n"
+            f"Doctor Name: {name}\n"
+            f"Specialization: {spec}\n"
+            f"Experience: {exp_years} years\n"
+            f"Phone: {phone or 'N/A'}\n"
+            f"Email / Username: {email}\n"
+            f"Shift Timings: {shift_slot} ({shift_days})\n"
+            f"Daily Capacity: {daily_cap} patients/day\n\n"
+            f"Set your password within 24 hours using this link:\n{setup_url}\n\n"
+            f"Or open the Sign-In page and enter your email under First-time staff password setup.\n\n"
+            f"— Anshinkan",
+        )
         log_audit(cur, session["user"]["username"], f"Added Doctor {name} ({spec})")
-    return jsonify(doc), 201
+    return jsonify({**doc, "email_sent": email_sent}), 201
 
 
 @app.route("/api/admin/receptionists", methods=["GET", "POST"])
@@ -1025,7 +1114,7 @@ def list_receptionists():
             if cur.fetchone():
                 return jsonify({"error": "An account with this email already exists"}), 409
             cur.execute(
-                "INSERT INTO users (username, email, password_hash, role, status, full_name, phone) VALUES (%s, %s, %s, 'Receptionist', 'Approved', %s, %s) RETURNING id, username, full_name, phone, status",
+                "INSERT INTO users (username, email, password_hash, role, status, full_name, phone, needs_password_setup) VALUES (%s, %s, %s, 'Receptionist', 'Approved', %s, %s, TRUE) RETURNING id, username, full_name, phone, status",
                 (email, email, generate_password_hash(temp_pwd), name, phone),
             )
             row = cur.fetchone()

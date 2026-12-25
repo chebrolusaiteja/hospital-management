@@ -30,6 +30,11 @@ export function LoginPage({
   const [loading, setLoading] = useState(false);
 
   const [forgotMode, setForgotMode] = useState(false);
+  const [setupMode, setSetupMode] = useState(false);
+  const [setupEmail, setSetupEmail] = useState("");
+  const [setupVerified, setSetupVerified] = useState(false);
+  const [setupPass, setSetupPass] = useState("");
+  const [setupConfirm, setSetupConfirm] = useState("");
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotMsg, setForgotMsg] = useState("");
 
@@ -73,6 +78,63 @@ export function LoginPage({
     }
   }
 
+  async function handleCheckAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    setForgotMsg("");
+    setLoading(true);
+    try {
+      const res = await api<{ exists: boolean; needs_password_setup: boolean }>(
+        "/api/auth/check-account",
+        {
+          method: "POST",
+          body: JSON.stringify({ email: setupEmail.trim() }),
+        }
+      );
+      if (!res.exists) {
+        setFormError("No account found for this email. Ask Admin to add you or create an account.");
+        setSetupVerified(false);
+      } else if (!res.needs_password_setup) {
+        setUsername(setupEmail.trim());
+        setSetupMode(false);
+        setSetupVerified(false);
+        setForgotMsg("A password is already set for this account. Please sign in normally or use Forgot password.");
+      } else {
+        setSetupVerified(true);
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not check account.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleFirstTimePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    if (setupPass !== setupConfirm) {
+      setFormError("Passwords do not match.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api<{ message: string }>("/api/auth/setup-password", {
+        method: "POST",
+        body: JSON.stringify({ email: setupEmail.trim(), password: setupPass }),
+      });
+      setUsername(setupEmail.trim());
+      setSetupMode(false);
+      setSetupVerified(false);
+      setSetupPass("");
+      setSetupConfirm("");
+      setForgotMsg(res.message);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not create password.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-md space-y-6">
@@ -87,10 +149,16 @@ export function LoginPage({
               <BrandLogo />
             </div>
             <h1 className="text-2xl font-bold tracking-tight">
-              {forgotMode ? "Reset your password" : "Sign in to your portal"}
+              {setupMode
+                ? "First-time staff password setup"
+                : forgotMode
+                ? "Reset your password"
+                : "Sign in to your portal"}
             </h1>
             <CardDescription>
-              {forgotMode
+              {setupMode
+                ? "Enter the email added by Admin to check if your password needs to be created."
+                : forgotMode
                 ? "Enter the email linked to your account to receive a reset link."
                 : "Select your role and enter your credentials."}
             </CardDescription>
@@ -100,7 +168,7 @@ export function LoginPage({
             {formError && <Alert variant="error" className="motion-error-nudge">{formError}</Alert>}
             {forgotMsg && <Alert variant="success">{forgotMsg}</Alert>}
 
-            {!forgotMode ? (
+            {!forgotMode && !setupMode ? (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2">
                   <Label>Portal role</Label>
@@ -154,11 +222,85 @@ export function LoginPage({
                   <Button type="button" variant="link" onClick={() => setForgotMode(true)}>
                     Forgot password?
                   </Button>
+                  <Button
+                    type="button"
+                    variant="link"
+                    onClick={() => {
+                      setFormError("");
+                      setForgotMsg("");
+                      setSetupVerified(false);
+                      setSetupMode(true);
+                    }}
+                  >
+                    Admin-added? Set password
+                  </Button>
                   <Button type="button" variant="link" onClick={() => onNavigate("/register")}>
                     Create account
                   </Button>
                 </div>
               </form>
+            ) : setupMode ? (
+              !setupVerified ? (
+                <form onSubmit={handleCheckAccount} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="setup-email">Email added by Admin</Label>
+                    <Input
+                      id="setup-email"
+                      type="email"
+                      value={setupEmail}
+                      onChange={(e) => setSetupEmail(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={loading}>
+                    {loading && <OrbitalLoader className="h-4 w-4" />}
+                    {loading ? "Checking..." : "Check email"}
+                  </Button>
+                  <Button type="button" variant="ghost" className="w-full" onClick={() => setSetupMode(false)}>
+                    Back to sign in
+                  </Button>
+                </form>
+              ) : (
+                <form onSubmit={handleFirstTimePassword} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="setup-pass">Create password (min 4 characters)</Label>
+                    <Input
+                      id="setup-pass"
+                      type="password"
+                      minLength={4}
+                      value={setupPass}
+                      onChange={(e) => setSetupPass(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="setup-confirm">Confirm password</Label>
+                    <Input
+                      id="setup-confirm"
+                      type="password"
+                      minLength={4}
+                      value={setupConfirm}
+                      onChange={(e) => setSetupConfirm(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={loading}>
+                    {loading && <OrbitalLoader className="h-4 w-4" />}
+                    {loading ? "Creating password..." : "Create password"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    onClick={() => {
+                      setSetupVerified(false);
+                      setSetupMode(false);
+                    }}
+                  >
+                    Back to sign in
+                  </Button>
+                </form>
+              )
             ) : (
               <form onSubmit={handleForgot} className="space-y-4">
                 <div className="space-y-1.5">
