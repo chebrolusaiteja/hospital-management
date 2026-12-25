@@ -14,6 +14,7 @@ import {
   LoadingPanel,
   PortalShell,
   StatusBadge,
+  formatDateWithDay,
   type ToastMessage,
 } from "@/components/PortalShell";
 import { CapacityBar } from "@/components/MotionPrimitives";
@@ -835,19 +836,21 @@ export function ReceptionistPortal({
             <CardContent>
               <form onSubmit={handleSubmitLeave} className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="space-y-1">
-                  <Label htmlFor="rlv-start">From date</Label>
+                  <Label htmlFor="rlv-start">From (Date / Day / Year)</Label>
                   <Input id="rlv-start" type="date" value={lvStart} onChange={(e) => setLvStart(e.target.value)} required />
+                  {lvStart && <p className="text-xs text-text-muted">{formatDateWithDay(lvStart)}</p>}
                 </div>
                 <div className="space-y-1">
-                  <Label htmlFor="rlv-end">To date</Label>
+                  <Label htmlFor="rlv-end">To (Date / Day / Year)</Label>
                   <Input id="rlv-end" type="date" value={lvEnd} onChange={(e) => setLvEnd(e.target.value)} required />
+                  {lvEnd && <p className="text-xs text-text-muted">{formatDateWithDay(lvEnd)}</p>}
                 </div>
                 <div className="space-y-1 sm:col-span-3">
                   <Label htmlFor="rlv-reason">Reason</Label>
                   <Input id="rlv-reason" value={lvReason} onChange={(e) => setLvReason(e.target.value)} required />
                 </div>
-                <div>
-                  <Button type="submit">Submit leave request</Button>
+                <div className="sm:col-span-3">
+                  <Button type="submit">Send to Admin for Approval</Button>
                 </div>
               </form>
             </CardContent>
@@ -860,13 +863,13 @@ export function ReceptionistPortal({
               ) : (
                 <Table>
                   <TableHeader>
-                    <TableRow><TableHead>From</TableHead><TableHead>To</TableHead><TableHead>Reason</TableHead><TableHead>Status</TableHead></TableRow>
+                    <TableRow><TableHead>From (Day, Date, Year)</TableHead><TableHead>To (Day, Date, Year)</TableHead><TableHead>Reason</TableHead><TableHead>Admin Approval</TableHead></TableRow>
                   </TableHeader>
                   <TableBody>
                     {leaves.map((l) => (
                       <TableRow key={l.id}>
-                        <TableCell className="tabular-num">{l.start_date}</TableCell>
-                        <TableCell className="tabular-num">{l.end_date}</TableCell>
+                        <TableCell className="tabular-num">{formatDateWithDay(l.start_date)}</TableCell>
+                        <TableCell className="tabular-num">{formatDateWithDay(l.end_date)}</TableCell>
                         <TableCell>{l.reason}</TableCell>
                         <TableCell><StatusBadge status={l.status} /></TableCell>
                       </TableRow>

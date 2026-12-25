@@ -272,6 +272,19 @@ export function PermissionDeniedState({ role }: { role: string }) {
   );
 }
 
+export function formatDateWithDay(iso?: string | null): string {
+  if (!iso) return "—";
+  const parts = iso.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return iso;
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  return d.toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
 export function StatusBadge({ status }: { status: string }) {
   const variant =
     status === "Completed" || status === "Approved" || status === "Available" || status === "Paid"

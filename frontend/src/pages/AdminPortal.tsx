@@ -24,6 +24,7 @@ import {
   PortalShell,
   StatusBadge,
   TruncatedText,
+  formatDateWithDay,
   type ToastMessage,
 } from "@/components/PortalShell";
 import { RadialGauge } from "@/components/MotionPrimitives";
@@ -521,7 +522,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                     <TableRow key={l.id}>
                       <TableCell className="font-medium">{l.staff_name}</TableCell>
                       <TableCell><Badge>{l.role}</Badge></TableCell>
-                      <TableCell className="tabular-num">{l.start_date} to {l.end_date}</TableCell>
+                      <TableCell className="tabular-num">{formatDateWithDay(l.start_date)} to {formatDateWithDay(l.end_date)}</TableCell>
                       <TableCell>
                         {l.reason}
                         {l.affected_count ? <p className="text-xs text-danger">{l.affected_count} appt(s) affected</p> : null}
