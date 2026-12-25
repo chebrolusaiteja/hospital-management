@@ -19,7 +19,7 @@ const ROLE_CARDS = [
   },
   {
     role: "Receptionist",
-    summary: "Approve requests in FIFO order, issue tokens, route by specialist experience, and manage Emergency & OPD queues.",
+    summary: "Approve requests in order, issue tokens, route by specialist experience, and manage Emergency & OPD queues.",
     action: "Open receptionist sign in",
     href: "/login?role=Receptionist",
   },
@@ -97,7 +97,7 @@ export function LandingPage({ user, onNavigate }: LandingPageProps) {
           <Card className="lg:col-span-5">
             <CardHeader>
               <CardTitle>Live Queue &amp; Clinical Flow</CardTitle>
-              <CardDescription>Deterministic scheduling powered by C Min-Heap and Linked-List queues</CardDescription>
+              <CardDescription>Deterministic scheduling and live clinical queues</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="flex items-center justify-between rounded-md border border-border bg-bg-muted p-3">
@@ -105,14 +105,14 @@ export function LandingPage({ user, onNavigate }: LandingPageProps) {
                   <ClipboardList className="h-4 w-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
                   Emergency Triage
                 </span>
-                <Badge variant="danger">Min-Heap Priority</Badge>
+                <Badge variant="danger">Priority Triage</Badge>
               </div>
               <div className="flex items-center justify-between rounded-md border border-border bg-bg-muted p-3">
                 <span className="flex items-center gap-2 text-sm font-medium">
                   <CalendarCheck className="h-4 w-4 text-accent" strokeWidth={1.75} aria-hidden="true" />
                   OPD &amp; Token Routing
                 </span>
-                <Badge variant="success">FIFO Sequential</Badge>
+                <Badge variant="success">Sequential Tokens</Badge>
               </div>
             </CardContent>
           </Card>

@@ -300,6 +300,14 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
             </CardHeader>
             <CardContent>
               <form onSubmit={handleBook} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
+                  <Label htmlFor="pa-date">Preferred date</Label>
+                  <Input id="pa-date" type="date" value={apptDate} onChange={(e) => setApptDate(e.target.value)} required />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
+                  <Label htmlFor="pa-notes">Health problem / symptoms</Label>
+                  <Input id="pa-notes" value={notes} onChange={(e) => setNotes(e.target.value)} required />
+                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="pa-family">Booking for</Label>
                   <Select id="pa-family" value={familyId} onChange={(e) => setFamilyId(e.target.value)}>
@@ -343,14 +351,6 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
                 <div className="space-y-1.5">
                   <Label htmlFor="pa-allergies">Known allergies (optional)</Label>
                   <Input id="pa-allergies" value={allergies} onChange={(e) => setAllergies(e.target.value)} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="pa-date">Preferred date</Label>
-                  <Input id="pa-date" type="date" value={apptDate} onChange={(e) => setApptDate(e.target.value)} required />
-                </div>
-                <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
-                  <Label htmlFor="pa-notes">Health problem / symptoms</Label>
-                  <Input id="pa-notes" value={notes} onChange={(e) => setNotes(e.target.value)} required />
                 </div>
                 <div className="sm:col-span-2 lg:col-span-3">
                   <Button type="submit" disabled={submitting}>

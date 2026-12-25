@@ -136,7 +136,7 @@ export function ReceptionistPortal({
         body: JSON.stringify({ action, priority: heapPrio, name: heapName || "Patient" }),
       });
       setHeapName("");
-      notify(action === "push" ? "Patient admitted to Emergency Min-Heap." : "Highest-priority patient called.");
+      notify(action === "push" ? "Patient admitted to Emergency Queue." : "Highest-priority patient called.");
       loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Queue action failed.", "error");
@@ -150,7 +150,7 @@ export function ReceptionistPortal({
         body: JSON.stringify({ action, name: opdName || "Patient" }),
       });
       setOpdName("");
-      notify(action === "enqueue" ? "OPD token issued via C Linked-List." : "Next OPD token called.");
+      notify(action === "enqueue" ? "OPD token issued." : "Next OPD token called.");
       loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "OPD action failed.", "error");
@@ -395,8 +395,8 @@ export function ReceptionistPortal({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 enter-panel">
           <Card>
             <CardHeader>
-              <CardTitle>Emergency Queue (C Min-Heap)</CardTitle>
-              <CardDescription>Severity 1 = highest priority. Powered by hospital.c min-heap.</CardDescription>
+              <CardTitle>Emergency Queue</CardTitle>
+              <CardDescription>Severity 1 = highest priority.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -435,8 +435,8 @@ export function ReceptionistPortal({
 
           <Card>
             <CardHeader>
-              <CardTitle>OPD Token Queue (C Linked List)</CardTitle>
-              <CardDescription>FIFO walk-in queue powered by hospital.c singly linked list.</CardDescription>
+              <CardTitle>OPD Token Queue</CardTitle>
+              <CardDescription>Walk-in patient queue in arrival order.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-1">
