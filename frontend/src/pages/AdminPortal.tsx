@@ -137,6 +137,8 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   const [schDays, setSchDays] = useState("Mon-Sat");
   const [schCap, setSchCap] = useState("25");
   const [confirmDelPat, setConfirmDelPat] = useState<Patient | null>(null);
+  const [confirmDelMed, setConfirmDelMed] = useState<InventoryItem | null>(null);
+  const [confirmCancelInv, setConfirmCancelInv] = useState<PendingInvite | null>(null);
 
   function notify(text: string, variant: "success" | "error" = "success") {
     setToast({ id: Date.now(), text, variant });
@@ -740,10 +742,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                             type="button"
                             size="sm"
                             variant="destructive"
-                            onClick={async () => {
-                              await api(`/api/admin/inventory/${i.id}`, { method: "DELETE" });
-                              loadAll();
-                            }}
+                            onClick={() => setConfirmDelMed(i)}
                           >
                             Delete
                           </Button>
@@ -893,7 +892,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                     </div>
                     <div className="flex gap-2">
                       <Button type="button" size="sm" variant="outline" onClick={() => handleResendInvite(inv.id)}>Resend invite</Button>
-                      <Button type="button" size="sm" variant="destructive" onClick={() => handleCancelInvite(inv.id)}>Cancel</Button>
+                      <Button type="button" size="sm" variant="destructive" onClick={() => setConfirmCancelInv(inv)}>Cancel</Button>
                     </div>
                   </div>
                 ))}
@@ -1030,7 +1029,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                     </div>
                     <div className="flex gap-2">
                       <Button type="button" size="sm" variant="outline" onClick={() => handleResendInvite(inv.id)}>Resend invite</Button>
-                      <Button type="button" size="sm" variant="destructive" onClick={() => handleCancelInvite(inv.id)}>Cancel</Button>
+                      <Button type="button" size="sm" variant="destructive" onClick={() => setConfirmCancelInv(inv)}>Cancel</Button>
                     </div>
                   </div>
                 ))}
@@ -1153,6 +1152,54 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setConfirmDelPat(null)}>Keep patient</Button>
             <Button type="button" variant="destructive" onClick={handleDeletePatient}>Delete permanently</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(confirmDelMed)} onOpenChange={(o) => !o && setConfirmDelMed(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove {confirmDelMed?.name}?</DialogTitle>
+            <DialogDescription>This removes the item from the hospital pharmacy catalog.</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setConfirmDelMed(null)}>Cancel</Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={async () => {
+                if (!confirmDelMed) return;
+                await api(`/api/admin/inventory/${confirmDelMed.id}`, { method: "DELETE" });
+                setConfirmDelMed(null);
+                notify("Catalog item removed.");
+                loadAll();
+              }}
+            >
+              Remove item
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(confirmCancelInv)} onOpenChange={(o) => !o && setConfirmCancelInv(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancel invitation for {confirmCancelInv?.full_name}?</DialogTitle>
+            <DialogDescription>Their invited profile and link will be permanently removed.</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setConfirmCancelInv(null)}>Keep</Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={async () => {
+                if (!confirmCancelInv) return;
+                await handleCancelInvite(confirmCancelInv.id);
+                setConfirmCancelInv(null);
+              }}
+            >
+              Cancel invitation
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

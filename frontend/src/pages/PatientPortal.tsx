@@ -90,6 +90,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
   const [reschedDate, setReschedDate] = useState("");
   const [receiptAppt, setReceiptAppt] = useState<Appointment | null>(null);
   const [feedbackAppt, setFeedbackAppt] = useState<Appointment | null>(null);
+  const [confirmDelExt, setConfirmDelExt] = useState<ExternalRecord | null>(null);
   const [fbRating, setFbRating] = useState("5");
   const [fbComment, setFbComment] = useState("");
 
@@ -931,11 +932,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
                         type="button"
                         size="sm"
                         variant="destructive"
-                        onClick={async () => {
-                          await api(`/api/patient/external-records/${r.id}`, { method: "DELETE" });
-                          notify("External record removed.");
-                          loadAll();
-                        }}
+                        onClick={() => setConfirmDelExt(r)}
                       >
                         Delete
                       </Button>
@@ -1092,6 +1089,31 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
             </div>
             <Button type="submit">Save feedback</Button>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(confirmDelExt)} onOpenChange={(o) => !o && setConfirmDelExt(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete record from {confirmDelExt?.hospital_name}?</DialogTitle>
+            <DialogDescription>This permanently removes the saved receipt/record and any attached file.</DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setConfirmDelExt(null)}>Cancel</Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={async () => {
+                if (!confirmDelExt) return;
+                await api(`/api/patient/external-records/${confirmDelExt.id}`, { method: "DELETE" });
+                setConfirmDelExt(null);
+                notify("External record removed.");
+                loadAll();
+              }}
+            >
+              Delete record
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </PortalShell>

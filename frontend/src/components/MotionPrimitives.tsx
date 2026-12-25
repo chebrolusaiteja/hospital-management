@@ -160,10 +160,16 @@ export function CapacityBar({
         aria-valuemax={safeMax}
         className="h-2 w-full overflow-hidden rounded-full bg-bg-muted"
       >
-        <div
-          className={`motion-bar-fill h-full rounded-full ${toneClass}`}
-          style={{ width: `${pct}%` }}
-        />
+        <svg viewBox="0 0 100 8" preserveAspectRatio="none" className="h-2 w-full block" aria-hidden="true">
+          <rect
+            x="0"
+            y="0"
+            width={pct}
+            height="8"
+            rx="4"
+            className={`motion-bar-fill ${toneClass.replace("bg-", "fill-")}`}
+          />
+        </svg>
       </div>
     </div>
   );

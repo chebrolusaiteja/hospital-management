@@ -172,7 +172,7 @@ export function PortalShell({
 
         <nav
           aria-label="Mobile navigation"
-          className="no-print fixed bottom-0 inset-x-0 z-30 flex items-center gap-1 overflow-x-auto border-t border-border bg-bg-surface px-2 py-2 lg:hidden"
+          className="no-print pb-safe fixed bottom-0 inset-x-0 z-30 flex items-center gap-1 overflow-x-auto border-t border-border bg-bg-surface px-2 pt-2 lg:hidden"
         >
           {navItems.map((item) => {
             const active = item.id === activeTab;
