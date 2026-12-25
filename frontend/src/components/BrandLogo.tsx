@@ -69,7 +69,7 @@ export function PreLandingIntro({ onComplete }: { onComplete: () => void }) {
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const holdMs = prefersReduced ? 120 : 850;
+    const holdMs = prefersReduced ? 1500 : 11000;
     const timer = window.setTimeout(finish, holdMs);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -84,9 +84,13 @@ export function PreLandingIntro({ onComplete }: { onComplete: () => void }) {
       }`}
     >
       <div className="flex flex-col items-center px-6 text-center">
+        <BrandMark className="intro-mark mb-4 h-12 w-12 text-text-primary" />
         <span className="intro-wordmark text-3xl font-bold uppercase tracking-tight sm:text-4xl">
           ANSHINKAN
         </span>
+        <div className="mt-4 h-0.5 w-48 overflow-hidden rounded-full bg-border">
+          <div className="intro-progress-bar h-full w-full origin-left bg-text-primary" />
+        </div>
       </div>
 
       <Button
