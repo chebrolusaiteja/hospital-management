@@ -732,46 +732,71 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               groups[key].push(d);
               return groups;
             }, {})
-          ).map(([spec, specDoctors]) => (
-            <Card key={spec}>
-              <CardHeader>
-                <CardTitle>{spec}</CardTitle>
-                <CardDescription>{specDoctors.length} specialist(s)</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Table>
-                  <TableHeader>
-                    <TableRow><TableHead>Doctor</TableHead><TableHead>Experience</TableHead><TableHead>Timings</TableHead><TableHead>Status</TableHead><TableHead>Actions</TableHead></TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {specDoctors.map((d) => (
-                      <TableRow key={d.id}>
-                        <TableCell className="font-medium">{d.name}</TableCell>
-                        <TableCell className="tabular-num">{d.experience_years} yrs</TableCell>
-                        <TableCell className="text-sm text-text-muted">{d.shift_slot || "Morning (09:00-14:00)"} · {d.shift_days || "Mon-Sat"}</TableCell>
-                        <TableCell><StatusBadge status={d.available ? "Available" : "Occupied"} /></TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-2">
-                            <Button type="button" size="sm" variant="outline" onClick={() => {
-                              setSchDoc(d);
-                              setSchSlot(d.shift_slot || "Morning (09:00-14:00)");
-                              setSchDays(d.shift_days || "Mon-Sat");
-                              setSchCap(String(d.daily_capacity || 25));
-                            }}>Schedule</Button>
-                            {d.user_id && (
-                              <Button type="button" size="sm" variant={d.is_active === false ? "success" : "destructive"} onClick={() => handleToggleUser(d.user_id!)}>
-                                {d.is_active === false ? "Activate" : "Deactivate"}
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-          ))}
+          ).map(([spec, specDoctors]) => {
+            const activeCount = specDoctors.filter((d) => d.is_active !== false && !d.on_leave).length;
+            const inactiveCount = specDoctors.length - activeCount;
+            const sortedDocs = [...specDoctors].sort(
+              (a, b) =>
+                Number(b.is_active !== false && !b.on_leave) -
+                Number(a.is_active !== false && !a.on_leave)
+            );
+            return (
+              <Card key={spec}>
+                <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle>{spec}</CardTitle>
+                    <CardDescription>{specDoctors.length} specialist(s)</CardDescription>
+                  </div>
+                  <div className="flex flex-wrap gap-2 tabular-num">
+                    <Badge variant="success">Active: {activeCount}</Badge>
+                    {inactiveCount > 0 && <Badge variant="danger">Inactive: {inactiveCount}</Badge>}
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow><TableHead>Doctor</TableHead><TableHead>Experience</TableHead><TableHead>Timings</TableHead><TableHead>Active Status</TableHead><TableHead>Actions</TableHead></TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {sortedDocs.map((d) => {
+                        const isActive = d.is_active !== false && !d.on_leave;
+                        return (
+                          <TableRow key={d.id}>
+                            <TableCell className="font-medium">{d.name}</TableCell>
+                            <TableCell className="tabular-num">{d.experience_years} yrs</TableCell>
+                            <TableCell className="text-sm text-text-muted">{d.shift_slot || "Morning (09:00-14:00)"} · {d.shift_days || "Mon-Sat"}</TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <Badge variant={isActive ? "success" : "danger"}>
+                                  {d.on_leave ? "On Leave" : isActive ? "Active" : "Inactive"}
+                                </Badge>
+                                <StatusBadge status={d.available ? "Available" : "Occupied"} />
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap gap-2">
+                                <Button type="button" size="sm" variant="outline" onClick={() => {
+                                  setSchDoc(d);
+                                  setSchSlot(d.shift_slot || "Morning (09:00-14:00)");
+                                  setSchDays(d.shift_days || "Mon-Sat");
+                                  setSchCap(String(d.daily_capacity || 25));
+                                }}>Schedule</Button>
+                                {d.user_id && (
+                                  <Button type="button" size="sm" variant={d.is_active === false ? "success" : "destructive"} onClick={() => handleToggleUser(d.user_id!)}>
+                                    {d.is_active === false ? "Activate" : "Deactivate"}
+                                  </Button>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            );
+          })}
 
           <Card>
             <CardHeader><CardTitle>Add doctor</CardTitle></CardHeader>
