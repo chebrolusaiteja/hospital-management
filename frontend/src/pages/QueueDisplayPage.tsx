@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { BrandMark } from "@/components/BrandLogo";
+import { SyncCountdownRing } from "@/components/MotionPrimitives";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,12 +24,14 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
   const [data, setData] = useState<QueueDisplayData | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [syncCycle, setSyncCycle] = useState(0);
 
   async function load() {
     try {
       const res = await api<QueueDisplayData>("/api/queue-display");
       setData(res);
       setError("");
+      setSyncCycle((c) => c + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load waiting hall display.");
     } finally {
@@ -60,6 +63,7 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
           </div>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={load}>
+              <SyncCountdownRing cycleKey={syncCycle} />
               <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               Refresh
             </Button>
@@ -84,7 +88,7 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
                   <EmptyState title="No active checkups" description="Patients called by doctors appear here immediately." />
                 ) : (
                   serving.map((a) => (
-                    <div key={a.token_number} className="flex items-center justify-between rounded-md border border-border bg-bg-muted p-4">
+                    <div key={a.token_number} className="motion-token-step flex items-center justify-between rounded-md border border-border bg-bg-muted p-4">
                       <div>
                         <p className="font-semibold">{a.patient_name}</p>
                         <p className="text-xs text-text-muted">

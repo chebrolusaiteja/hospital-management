@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { OrbitalLoader } from "@/components/MotionPrimitives";
 import { api, refreshCsrf } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
@@ -96,7 +97,7 @@ export function LoginPage({
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {formError && <Alert variant="error">{formError}</Alert>}
+            {formError && <Alert variant="error" className="motion-error-nudge">{formError}</Alert>}
             {forgotMsg && <Alert variant="success">{forgotMsg}</Alert>}
 
             {!forgotMode ? (
@@ -145,6 +146,7 @@ export function LoginPage({
                 </div>
 
                 <Button type="submit" className="w-full" disabled={loading}>
+                  {loading && <OrbitalLoader className="h-4 w-4" />}
                   {loading ? "Signing in..." : `Sign in as ${role}`}
                 </Button>
 
@@ -252,7 +254,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {error && <Alert variant="error">{error}</Alert>}
+            {error && <Alert variant="error" className="motion-error-nudge">{error}</Alert>}
             {success && (
               <Alert variant="success" title="Account submitted">
                 <div className="space-y-2">
@@ -343,6 +345,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
               </div>
 
               <Button type="submit" className="w-full" disabled={loading}>
+                {loading && <OrbitalLoader className="h-4 w-4" />}
                 {loading
                   ? "Submitting..."
                   : role === "Patient"
@@ -392,7 +395,7 @@ export function ResetPasswordPage({ token, onNavigate }: { token: string; onNavi
             <h1 className="text-2xl font-bold tracking-tight">Set a new password</h1>
           </CardHeader>
           <CardContent className="space-y-4">
-            {error && <Alert variant="error">{error}</Alert>}
+            {error && <Alert variant="error" className="motion-error-nudge">{error}</Alert>}
             {msg && (
               <Alert variant="success">
                 <div className="space-y-2">

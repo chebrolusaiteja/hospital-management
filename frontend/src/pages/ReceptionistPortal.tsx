@@ -16,6 +16,7 @@ import {
   StatusBadge,
   type ToastMessage,
 } from "@/components/PortalShell";
+import { CapacityBar } from "@/components/MotionPrimitives";
 import type { Appointment, Bed, Doctor, IcuStatus, LeaveRequest, Patient, QueueResult, User } from "@/types/hms";
 
 export function ReceptionistPortal({
@@ -419,7 +420,12 @@ export function ReceptionistPortal({
                   heap?.result.map((item, idx) => (
                     <div key={`${item.name}-${idx}`} className="flex items-center justify-between rounded-md border border-border bg-bg-muted p-3">
                       <span className="font-medium">{item.name}</span>
-                      <Badge variant="danger" className="tabular-num">Severity {item.priority}</Badge>
+                      <div className="relative inline-flex items-center">
+                        {idx === 0 && (
+                          <span className="motion-triage-ripple pointer-events-none absolute inset-0 rounded-full border border-danger" aria-hidden="true" />
+                        )}
+                        <Badge variant="danger" className="tabular-num">Severity {item.priority}</Badge>
+                      </div>
                     </div>
                   ))
                 )}
@@ -800,7 +806,9 @@ export function ReceptionistPortal({
                         <TableCell className="text-end tabular-num">
                           {d.experience_years || 0} yrs {(d.experience_years || 0) >= 10 && <Badge variant="success">Senior</Badge>}
                         </TableCell>
-                        <TableCell className="text-end tabular-num">{d.today_booked || 0}/{d.daily_capacity || 25}</TableCell>
+                        <TableCell className="text-end tabular-num min-w-28">
+                          <CapacityBar value={d.today_booked || 0} max={d.daily_capacity || 25} label="Today" />
+                        </TableCell>
                         <TableCell>
                           {d.on_leave ? (
                             <Badge variant="warning">On Leave ({d.leave_start} to {d.leave_end})</Badge>

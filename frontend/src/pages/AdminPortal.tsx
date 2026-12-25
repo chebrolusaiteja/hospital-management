@@ -27,6 +27,7 @@ import {
   TruncatedText,
   type ToastMessage,
 } from "@/components/PortalShell";
+import { CapacityBar, RadialGauge, TrendSparkline } from "@/components/MotionPrimitives";
 import type {
   AuditLog,
   Bed,
@@ -420,10 +421,21 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader><CardTitle>Bed utilization</CardTitle></CardHeader>
-              <CardContent className="flex flex-wrap gap-2 tabular-num">
-                <Badge variant="danger">Occupied: {dash.bed_utilization?.occupied ?? 0}</Badge>
-                <Badge variant="warning">Cleaning: {dash.bed_utilization?.cleaning ?? 0}</Badge>
-                <Badge variant="success">Available: {dash.bed_utilization?.available ?? 0}</Badge>
+              <CardContent className="space-y-4 tabular-num">
+                <RadialGauge
+                  value={dash.bed_utilization?.occupied ?? 0}
+                  max={
+                    (dash.bed_utilization?.occupied ?? 0) +
+                    (dash.bed_utilization?.cleaning ?? 0) +
+                    (dash.bed_utilization?.available ?? 0)
+                  }
+                  label="Total ward &amp; ICU occupancy"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="danger">Occupied: {dash.bed_utilization?.occupied ?? 0}</Badge>
+                  <Badge variant="warning">Cleaning: {dash.bed_utilization?.cleaning ?? 0}</Badge>
+                  <Badge variant="success">Available: {dash.bed_utilization?.available ?? 0}</Badge>
+                </div>
               </CardContent>
             </Card>
             <Card>
@@ -460,7 +472,20 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       {!loading && tab === "daily-logs" && (
         <Card className="enter-panel">
           <CardHeader className="space-y-3">
-            <CardTitle>Daily completed treatment log</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <CardTitle>Daily completed treatment log</CardTitle>
+              {dailyLogs.length > 1 && (
+                <TrendSparkline
+                  points={Object.values(
+                    dailyLogs.reduce<Record<string, number>>((acc, item) => {
+                      const d = item.visit_date || "Today";
+                      acc[d] = (acc[d] || 0) + 1;
+                      return acc;
+                    }, {})
+                  )}
+                />
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-1">
                 <Label htmlFor="dl-date">Single date</Label>
@@ -777,7 +802,10 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                     <TableRow key={d.id}>
                       <TableCell className="font-medium">{d.name}</TableCell>
                       <TableCell>{d.specialization}</TableCell>
-                      <TableCell className="text-end tabular-num">{d.experience_years} yrs · {d.today_booked || 0}/{d.daily_capacity || 25}</TableCell>
+                      <TableCell className="text-end tabular-num min-w-32">
+                        <p className="mb-1 text-xs text-text-muted">{d.experience_years} yrs exp</p>
+                        <CapacityBar value={d.today_booked || 0} max={d.daily_capacity || 25} />
+                      </TableCell>
                       <TableCell><StatusBadge status={d.available ? "Available" : "Occupied"} /></TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-2">

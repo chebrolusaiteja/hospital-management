@@ -6,9 +6,9 @@ import {
   RefreshCw,
   ShieldAlert,
   Sun,
-  WifiOff,
 } from "lucide-react";
 import { BrandMark } from "@/components/BrandLogo";
+import { CheckDrawIcon, OrbitalLoader, SignalMeter } from "@/components/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Alert } from "@/components/ui/alert";
@@ -126,8 +126,8 @@ export function PortalShell({
           <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
             <Alert variant="warning" title="Offline connection">
               <span className="inline-flex items-center gap-2">
-                <WifiOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                You are offline. Changes cannot be saved until your connection returns.
+                <SignalMeter className="h-4 w-4" />
+                Searching for signal. Changes cannot be saved until your connection returns.
               </span>
             </Alert>
           </div>
@@ -135,7 +135,16 @@ export function PortalShell({
 
         <div aria-live="polite" className="mx-auto max-w-7xl px-4 pt-3 sm:px-6">
           {toast && (
-            <Alert variant={toast.variant === "error" ? "error" : "success"}>{toast.text}</Alert>
+            <Alert
+              key={toast.id}
+              variant={toast.variant === "error" ? "error" : "success"}
+              className={toast.variant === "error" ? "motion-error-nudge" : undefined}
+            >
+              <span className="inline-flex items-center gap-2">
+                {toast.variant === "success" && <CheckDrawIcon />}
+                <span>{toast.text}</span>
+              </span>
+            </Alert>
           )}
         </div>
 
@@ -210,7 +219,10 @@ export function LoadingPanel() {
   return (
     <Card>
       <CardContent className="space-y-4 p-6">
-        <Skeleton className="h-6 w-48" />
+        <div className="flex items-center gap-2.5 text-sm text-text-muted">
+          <OrbitalLoader className="h-5 w-5" />
+          <span>Syncing clinical records...</span>
+        </div>
         <Skeleton className="h-11 w-full" />
         <Skeleton className="h-32 w-full" />
       </CardContent>
@@ -276,5 +288,5 @@ export function StatusBadge({ status }: { status: string }) {
       : status === "Pending Routing" || status === "Pending" || status === "Cleaning"
       ? "warning"
       : "default";
-  return <Badge variant={variant}>{status}</Badge>;
+  return <Badge variant={variant} className="motion-status-wipe">{status}</Badge>;
 }
