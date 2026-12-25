@@ -1,13 +1,13 @@
 @import "tailwindcss";
 
 :root {
-  --color-bg-default: #F0F9FF;
+  --color-bg-default: #F9FAFB;
   --color-bg-surface: #FFFFFF;
-  --color-bg-muted: #E8F2F8;
-  --color-text-primary: #0C4A6E;
-  --color-text-muted: #475569;
-  --color-border: #BAE6FD;
-  --color-accent: #0369A1;
+  --color-bg-muted: #F3F4F6;
+  --color-text-primary: #0D0D0D;
+  --color-text-muted: #52525B;
+  --color-border: #E5E7EB;
+  --color-accent: #0D0D0D;
   --color-on-accent: #FFFFFF;
   --color-danger: #B91C1C;
   --color-on-danger: #FFFFFF;
@@ -22,18 +22,18 @@
 }
 
 .dark {
-  --color-bg-default: #09131C;
-  --color-bg-surface: #0F1D2B;
-  --color-bg-muted: #16283A;
-  --color-text-primary: #E2F1FA;
-  --color-text-muted: #94A3B8;
-  --color-border: #1E3A52;
-  --color-accent: #38BDF8;
-  --color-on-accent: #09131C;
+  --color-bg-default: #0D0D0D;
+  --color-bg-surface: #171717;
+  --color-bg-muted: #212121;
+  --color-text-primary: #F4F4F5;
+  --color-text-muted: #A1A1AA;
+  --color-border: #2E2E32;
+  --color-accent: #FAFAFA;
+  --color-on-accent: #0D0D0D;
   --color-danger: #F87171;
-  --color-on-danger: #09131C;
+  --color-on-danger: #0D0D0D;
   --color-success: #4ADE80;
-  --color-on-success: #09131C;
+  --color-on-success: #0D0D0D;
   --color-warning: #FBBF24;
   --color-bg-warning: #422006;
   --color-bg-danger: #450A0A;
