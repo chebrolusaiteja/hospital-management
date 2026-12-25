@@ -134,7 +134,7 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
 
             <Card className="lg:col-span-12">
               <CardHeader>
-                <CardTitle>Walk-In OPD Queue</CardTitle>
+                <CardTitle>Walk-In OPD</CardTitle>
               </CardHeader>
               <CardContent className="flex flex-wrap gap-2">
                 {data.opd.length === 0 ? (

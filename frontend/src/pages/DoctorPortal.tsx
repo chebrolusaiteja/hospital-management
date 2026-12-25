@@ -490,7 +490,7 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
       {!loading && tab === "emergency" && (
         <Card className="enter-panel">
           <CardHeader>
-            <CardTitle>Emergency queue</CardTitle>
+            <CardTitle>Emergency</CardTitle>
             <CardDescription>Live priority queue ordered by severity (1 = highest).</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">

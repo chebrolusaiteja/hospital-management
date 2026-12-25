@@ -392,10 +392,10 @@ export function ReceptionistPortal({
       {error && <ErrorRetryState message={error} onRetry={loadAll} />}
 
       {!loading && tab === "queues" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 enter-panel">
+        <div className="space-y-6 enter-panel">
           <Card>
             <CardHeader>
-              <CardTitle>Emergency Queue</CardTitle>
+              <CardTitle>Emergency</CardTitle>
               <CardDescription>Severity 1 = highest priority.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -435,8 +435,8 @@ export function ReceptionistPortal({
 
           <Card>
             <CardHeader>
-              <CardTitle>OPD Token Queue</CardTitle>
-              <CardDescription>Walk-in patient queue in arrival order.</CardDescription>
+              <CardTitle>Walk-In OPD</CardTitle>
+              <CardDescription>Walk-in patients in arrival order.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-1">
