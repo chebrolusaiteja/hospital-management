@@ -4,7 +4,7 @@ import { LoadingPanel, PermissionDeniedState } from "@/components/PortalShell";
 import { PreLandingIntro, shouldShowPreLandingIntro } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { LandingPage } from "@/pages/LandingPage";
-import { LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from "@/pages/AuthPages";
+import { DoctorInvitePage, LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from "@/pages/AuthPages";
 import { QueueDisplayPage } from "@/pages/QueueDisplayPage";
 import { PatientPortal } from "@/pages/PatientPortal";
 import { DoctorPortal } from "@/pages/DoctorPortal";
@@ -84,6 +84,15 @@ export function App() {
   if (pathname === "/register") return <RegisterPage onNavigate={navigate} />;
   if (pathname === "/reset-password") {
     return <ResetPasswordPage token={params.get("token") || ""} onNavigate={navigate} />;
+  }
+  if (pathname === "/doctor-invite") {
+    return (
+      <DoctorInvitePage
+        token={params.get("token") || ""}
+        initialAction={params.get("action") || "accept"}
+        onNavigate={navigate}
+      />
+    );
   }
   if (pathname === "/privacy") return <LegalPage kind="privacy" onNavigate={navigate} />;
   if (pathname === "/terms") return <LegalPage kind="terms" onNavigate={navigate} />;

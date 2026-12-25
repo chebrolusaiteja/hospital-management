@@ -573,6 +573,96 @@ export function ResetPasswordPage({ token, onNavigate }: { token: string; onNavi
   );
 }
 
+export function DoctorInvitePage({
+  token,
+  initialAction,
+  onNavigate,
+}: {
+  token: string;
+  initialAction: string;
+  onNavigate: (path: string) => void;
+}) {
+  const action = initialAction === "decline" ? "decline" : "accept";
+  const [msg, setMsg] = useState("");
+  const [status, setStatus] = useState<"idle" | "accepted" | "declined">("idle");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleConfirm() {
+    setError("");
+    setLoading(true);
+    try {
+      const res = await api<{ status: "accepted" | "declined"; message: string }>("/api/doctor/invite-response", {
+        method: "POST",
+        body: JSON.stringify({ token, action }),
+      });
+      setStatus(res.status);
+      setMsg(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not process invitation.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-md space-y-6">
+        <Card>
+          <CardHeader>
+            <div className="mb-1">
+              <BrandLogo />
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight">
+              {action === "decline" ? "Decline doctor invitation" : "Accept doctor invitation"}
+            </h1>
+            <CardDescription>
+              {action === "decline"
+                ? "Confirm that you are not interested in joining Anshinkan. Your invited profile will be removed."
+                : "Confirm that you accept this invitation to join Anshinkan."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {error && <Alert variant="error" className="motion-error-nudge">{error}</Alert>}
+            {msg && (
+              <Alert variant={status === "accepted" ? "success" : "warning"}>
+                <div className="space-y-2">
+                  <p>{msg}</p>
+                  {status === "accepted" && (
+                    <Button type="button" size="sm" onClick={() => onNavigate("/login")}>
+                      Set password &amp; sign in
+                    </Button>
+                  )}
+                </div>
+              </Alert>
+            )}
+            {status === "idle" && (
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="button"
+                  variant={action === "decline" ? "destructive" : "default"}
+                  disabled={loading || !token}
+                  onClick={handleConfirm}
+                >
+                  {loading && <OrbitalLoader className="h-4 w-4" />}
+                  {loading
+                    ? "Submitting..."
+                    : action === "decline"
+                    ? "Confirm Not Interested"
+                    : "Confirm & Join Anshinkan"}
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => onNavigate("/")}>
+                  Cancel
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
 export function LegalPage({ kind, onNavigate }: { kind: "privacy" | "terms"; onNavigate: (path: string) => void }) {
   return (
     <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">

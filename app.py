@@ -317,6 +317,16 @@ def init_db():
             used BOOLEAN DEFAULT FALSE
         );
 
+        CREATE TABLE IF NOT EXISTS doctor_invites (
+            id SERIAL PRIMARY KEY,
+            user_id INT REFERENCES users(id) ON DELETE CASCADE,
+            doctor_id INT REFERENCES doctors(id) ON DELETE CASCADE,
+            token_hash VARCHAR(128) UNIQUE NOT NULL,
+            used BOOLEAN DEFAULT FALSE,
+            expires_at TIMESTAMP NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
         CREATE TABLE IF NOT EXISTS appointments (
             id SERIAL PRIMARY KEY,
             patient_id INT REFERENCES patients(id) ON DELETE CASCADE,
@@ -609,6 +619,14 @@ def reset_password_page():
     if spa:
         return spa
     return render_template("reset_password.html", token=request.args.get("token", ""))
+
+
+@app.route("/doctor-invite")
+def doctor_invite_page():
+    spa = serve_spa()
+    if spa:
+        return spa
+    return redirect("/login")
 
 
 @app.route("/privacy")
@@ -1070,19 +1088,28 @@ def admin_create_doctor():
         )
         doc = cur.fetchone()
         cur.execute(
-            "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, doctor_id, experience_years, needs_password_setup) VALUES (%s, %s, %s, 'Doctor', 'Approved', %s, %s, %s, %s, %s, TRUE) RETURNING id",
+            "INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, doctor_id, experience_years, needs_password_setup) VALUES (%s, %s, %s, 'Doctor', 'Invited', %s, %s, %s, %s, %s, TRUE) RETURNING id",
             (username, email, generate_password_hash(temp_pwd), name, spec, phone, doc["id"], exp_years),
         )
         uid = cur.fetchone()["id"]
         raw_token = secrets.token_urlsafe(32)
         tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
         cur.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '24 hours')", (uid, tok_hash))
-        setup_url = f"{request.host_url.rstrip('/')}/reset-password?token={raw_token}"
+        raw_invite = secrets.token_urlsafe(32)
+        inv_hash = hashlib.sha256(raw_invite.encode()).hexdigest()
+        cur.execute(
+            "INSERT INTO doctor_invites (user_id, doctor_id, token_hash, expires_at) VALUES (%s, %s, %s, NOW() + INTERVAL '48 hours')",
+            (uid, doc["id"], inv_hash),
+        )
+        base_url = request.host_url.rstrip("/")
+        setup_url = f"{base_url}/reset-password?token={raw_token}"
+        accept_url = f"{base_url}/doctor-invite?token={raw_invite}&action=accept"
+        decline_url = f"{base_url}/doctor-invite?token={raw_invite}&action=decline"
         email_sent = send_resend_email(
             email,
-            f"Anshinkan — Welcome Dr. {name} (Account & Schedule Details)",
+            f"Anshinkan — Invitation for Dr. {name} (Details & Response)",
             f"Hello {name},\n\n"
-            f"Your Doctor profile has been created on Anshinkan by Admin.\n\n"
+            f"You have been invited by Admin to join Anshinkan.\n\n"
             f"Doctor Name: {name}\n"
             f"Specialization: {spec}\n"
             f"Experience: {exp_years} years\n"
@@ -1090,12 +1117,73 @@ def admin_create_doctor():
             f"Email / Username: {email}\n"
             f"Shift Timings: {shift_slot} ({shift_days})\n"
             f"Daily Capacity: {daily_cap} patients/day\n\n"
-            f"Set your password within 24 hours using this link:\n{setup_url}\n\n"
-            f"Or open the Sign-In page and enter your email under First-time staff password setup.\n\n"
+            f"1) Accept to Join Anshinkan:\n{accept_url}\n\n"
+            f"2) Not Interested (Decline & Remove Profile):\n{decline_url}\n\n"
+            f"After accepting, set your password within 24 hours here:\n{setup_url}\n\n"
             f"— Anshinkan",
         )
-        log_audit(cur, session["user"]["username"], f"Added Doctor {name} ({spec})")
+        log_audit(cur, session["user"]["username"], f"Invited Doctor {name} ({spec})")
     return jsonify({**doc, "email_sent": email_sent}), 201
+
+
+@app.route("/api/doctor/invite-response", methods=["POST"])
+def doctor_invite_response():
+    d = request.get_json(force=True)
+    raw_token = (d.get("token") or "").strip()
+    action = (d.get("action") or "").strip().lower()
+    if not raw_token or action not in ("accept", "decline"):
+        return jsonify({"error": "Valid invite token and action (accept or decline) required"}), 400
+    tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            """
+            SELECT di.id AS invite_id, di.user_id, di.doctor_id,
+                   u.username, u.email, u.full_name, u.specialization, u.status
+            FROM doctor_invites di
+            JOIN users u ON u.id = di.user_id
+            WHERE di.token_hash = %s AND di.used = FALSE AND di.expires_at > NOW()
+            LIMIT 1
+            """,
+            (tok_hash,),
+        )
+        inv = cur.fetchone()
+        if not inv or inv["status"] != "Invited":
+            return jsonify({"error": "This invitation link is invalid, expired, or already used."}), 400
+        cur.execute("UPDATE doctor_invites SET used = TRUE WHERE id = %s", (inv["invite_id"],))
+
+        doc_name = inv.get("full_name") or inv["username"]
+        doc_spec = inv.get("specialization") or "Specialist"
+        cur.execute("SELECT email, username FROM users WHERE role = 'Admin' AND is_active = TRUE")
+        admins = cur.fetchall()
+
+        if action == "accept":
+            cur.execute("UPDATE users SET status = 'Approved' WHERE id = %s", (inv["user_id"],))
+            log_audit(cur, inv["username"], f"Doctor {doc_name} ({doc_spec}) accepted invitation to join")
+            for adm in admins:
+                adm_email = adm.get("email") or (adm["username"] if "@" in (adm.get("username") or "") else None)
+                send_resend_email(
+                    adm_email,
+                    f"Anshinkan — Invitation Accepted: {doc_name}",
+                    f"Hello Admin,\n\n{doc_name} ({doc_spec}) has accepted the invitation to join Anshinkan and is now active on the roster.\n\n— Anshinkan",
+                )
+            return jsonify({
+                "status": "accepted",
+                "email": inv.get("email") or inv["username"],
+                "message": "Invitation accepted! You can now set your password and sign in.",
+            })
+
+        cur.execute("DELETE FROM users WHERE id = %s AND status = 'Invited'", (inv["user_id"],))
+        if inv.get("doctor_id"):
+            cur.execute("DELETE FROM doctors WHERE id = %s", (inv["doctor_id"],))
+        log_audit(cur, inv["username"], f"Doctor {doc_name} ({doc_spec}) declined invitation — removed")
+        for adm in admins:
+            adm_email = adm.get("email") or (adm["username"] if "@" in (adm.get("username") or "") else None)
+            send_resend_email(
+                adm_email,
+                f"Anshinkan — Invitation Declined: {doc_name}",
+                f"Hello Admin,\n\n{doc_name} ({doc_spec}) selected Not Interested and declined the invitation. Their profile has been removed.\n\n— Anshinkan",
+            )
+    return jsonify({"status": "declined", "message": "You have declined the invitation. Your profile has been removed."})
 
 
 @app.route("/api/admin/receptionists", methods=["GET", "POST"])
@@ -2109,7 +2197,8 @@ def doctors():
             ORDER BY id DESC
             LIMIT 1
         ) lv ON TRUE
-        WHERE d.name ILIKE %s OR d.specialization ILIKE %s
+        WHERE (u.status IS NULL OR u.status = 'Approved')
+          AND (d.name ILIKE %s OR d.specialization ILIKE %s)
         ORDER BY d.specialization ASC, COALESCE(d.experience_years, 0) DESC, d.name ASC, d.id ASC
     """, (q, q))
     rows = cur.fetchall()
