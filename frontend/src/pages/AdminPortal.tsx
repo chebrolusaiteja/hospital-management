@@ -4,7 +4,6 @@ import {
   CalendarOff,
   ClipboardList,
   Download,
-  LayoutDashboard,
   Pill,
   ShieldCheck,
   Stethoscope,
@@ -27,8 +26,9 @@ import {
   TruncatedText,
   type ToastMessage,
 } from "@/components/PortalShell";
-import { CapacityBar, RadialGauge } from "@/components/MotionPrimitives";
+import { RadialGauge } from "@/components/MotionPrimitives";
 import type {
+  Appointment,
   AuditLog,
   Bed,
   DailyLog,
@@ -38,18 +38,6 @@ import type {
   Patient,
   User,
 } from "@/types/hms";
-
-interface DashboardData {
-  patients_count: number;
-  doctors_count: number;
-  pending_apps: number;
-  pending_leaves: number;
-  emergency_count: number;
-  total_revenue: number;
-  occupied_beds: number;
-  bed_utilization?: { occupied: number; cleaning: number; available: number; icu_total: number; icu_occupied: number };
-  monthly_leaves?: { approved: number; pending: number; rejected: number };
-}
 
 interface StaffApp {
   id: number;
@@ -72,9 +60,9 @@ interface ReceptionistUser {
 }
 
 export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const [tab, setTab] = useState("overview");
-  const [dash, setDash] = useState<DashboardData | null>(null);
+  const [tab, setTab] = useState("daily-logs");
   const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
+  const [appts, setAppts] = useState<Appointment[]>([]);
   const [apps, setApps] = useState<StaffApp[]>([]);
   const [leaves, setLeaves] = useState<LeaveRequest[]>([]);
   const [beds, setBeds] = useState<Bed[]>([]);
@@ -152,9 +140,9 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       if (auFrom) qsAudit.set("from_date", auFrom);
       if (auTo) qsAudit.set("to_date", auTo);
 
-      const [dRes, lRes, aRes, lvRes, bRes, cRes, docRes, pRes, rRes, auRes] = await Promise.all([
-        api<DashboardData>("/api/dashboard"),
+      const [lRes, apRes, aRes, lvRes, bRes, cRes, docRes, pRes, rRes, auRes] = await Promise.all([
         api<DailyLog[]>(`/api/admin/daily-logs?${qsLogs.toString()}`),
+        api<Appointment[]>("/api/appointments?limit=300"),
         api<StaffApp[]>("/api/admin/applications"),
         api<LeaveRequest[]>("/api/admin/leaves"),
         api<Bed[]>("/api/admin/beds"),
@@ -164,8 +152,8 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
         api<ReceptionistUser[]>("/api/admin/receptionists"),
         api<AuditLog[]>(`/api/admin/audit?${qsAudit.toString()}`),
       ]);
-      setDash(dRes);
       setDailyLogs(lRes);
+      setAppts(apRes);
       setApps(aRes);
       setLeaves(lvRes);
       setBeds(bRes);
@@ -383,7 +371,6 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       onLogout={onLogout}
       toast={toast}
       navItems={[
-        { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "daily-logs", label: "Daily Logs", icon: <ClipboardList className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "approvals", label: "Staff Approvals", badge: apps.length, icon: <UserCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "leaves", label: "Leave Requests", badge: leaves.filter((l) => l.status === "Pending").length, icon: <CalendarOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
@@ -398,82 +385,26 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       {loading && <LoadingPanel />}
       {error && <ErrorRetryState message={error} onRetry={loadAll} />}
 
-      {!loading && dash && tab === "overview" && (
-        <div className="space-y-6 enter-panel">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-            {[
-              ["Total Patients", dash.patients_count],
-              ["Total Doctors", dash.doctors_count],
-              ["Pending Staff", dash.pending_apps],
-              ["Revenue Collected", `$${Number(dash.total_revenue || 0).toFixed(2)}`],
-              ["Occupied Beds", dash.occupied_beds],
-              ["Active Emergencies", dash.emergency_count],
-            ].map(([label, val]) => (
-              <Card key={String(label)}>
-                <CardHeader>
-                  <CardDescription>{label}</CardDescription>
-                  <p className="font-mono text-2xl font-bold tabular-num">{val}</p>
-                </CardHeader>
-              </Card>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader><CardTitle>Bed utilization</CardTitle></CardHeader>
-              <CardContent className="space-y-4 tabular-num">
-                <RadialGauge
-                  value={dash.bed_utilization?.occupied ?? 0}
-                  max={
-                    (dash.bed_utilization?.occupied ?? 0) +
-                    (dash.bed_utilization?.cleaning ?? 0) +
-                    (dash.bed_utilization?.available ?? 0)
-                  }
-                  label="Total ward &amp; ICU occupancy"
-                />
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant="danger">Occupied: {dash.bed_utilization?.occupied ?? 0}</Badge>
-                  <Badge variant="warning">Cleaning: {dash.bed_utilization?.cleaning ?? 0}</Badge>
-                  <Badge variant="success">Available: {dash.bed_utilization?.available ?? 0}</Badge>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader><CardTitle>Monthly staff leaves</CardTitle></CardHeader>
-              <CardContent className="flex flex-wrap gap-2 tabular-num">
-                <Badge variant="success">Approved: {dash.monthly_leaves?.approved ?? 0}</Badge>
-                <Badge variant="warning">Pending: {dash.monthly_leaves?.pending ?? 0}</Badge>
-                <Badge variant="danger">Rejected: {dash.monthly_leaves?.rejected ?? 0}</Badge>
-              </CardContent>
-            </Card>
-          </div>
-
-          <Card>
-            <CardHeader><CardTitle>Reports &amp; automated reminders</CardTitle></CardHeader>
-            <CardContent className="flex flex-wrap gap-3">
-              <Button type="button" variant="outline" asChild>
-                <a href="/api/admin/export/patients">
-                  <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  Export patients CSV
-                </a>
-              </Button>
-              <Button type="button" variant="outline" asChild>
-                <a href="/api/admin/export/appointments">
-                  <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  Export appointments CSV
-                </a>
-              </Button>
-              <Button type="button" onClick={handleSendReminders}>Send follow-up reminders</Button>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
       {!loading && tab === "daily-logs" && (
         <Card className="enter-panel">
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <CardTitle>Daily completed treatment log</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="sm" asChild>
+                  <a href="/api/admin/export/patients">
+                    <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    Patients CSV
+                  </a>
+                </Button>
+                <Button type="button" variant="outline" size="sm" asChild>
+                  <a href="/api/admin/export/appointments">
+                    <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    Appointments CSV
+                  </a>
+                </Button>
+                <Button type="button" size="sm" onClick={handleSendReminders}>Send reminders</Button>
+              </div>
               {dailyLogs.length > 0 && (
                 <RadialGauge
                   value={dailyLogs.filter((r) => r.paid).length}
@@ -615,6 +546,74 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
 
       {!loading && tab === "beds" && (
         <div className="space-y-6 enter-panel">
+          {["ICU", "General", "Emergency", ...Array.from(new Set(beds.map((b) => b.ward))).filter((w) => !["ICU", "General", "Emergency"].includes(w))].map((wardName) => {
+            const wardBeds = beds.filter((b) => b.ward === wardName);
+            if (wardBeds.length === 0) return null;
+            const occCount = wardBeds.filter((b) => b.status === "Occupied").length;
+            const clnCount = wardBeds.filter((b) => b.status === "Cleaning").length;
+            const avlCount = wardBeds.filter((b) => b.status === "Available").length;
+            return (
+              <Card key={wardName}>
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <CardTitle>{wardName} Ward</CardTitle>
+                    <div className="mt-2 flex flex-wrap gap-2 tabular-num">
+                      <Badge variant="danger">Occupied: {occCount}</Badge>
+                      <Badge variant="warning">Cleaning: {clnCount}</Badge>
+                      <Badge variant="success">Available: {avlCount}</Badge>
+                    </div>
+                  </div>
+                  <RadialGauge value={occCount} max={wardBeds.length} label={`${wardName} occupancy`} />
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow><TableHead>Bed</TableHead><TableHead>Status</TableHead><TableHead>Patient</TableHead><TableHead>Action</TableHead></TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {wardBeds.map((b) => (
+                        <TableRow key={b.id}>
+                          <TableCell className="font-semibold">{b.bed_number}</TableCell>
+                          <TableCell><StatusBadge status={b.status} /></TableCell>
+                          <TableCell>{b.patient_name || "—"}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-2">
+                              <Select
+                                aria-label={`Assign patient to ${b.bed_number}`}
+                                value={bedPatMap[b.id] || ""}
+                                onChange={(e) => setBedPatMap((p) => ({ ...p, [b.id]: e.target.value }))}
+                              >
+                                <option value="">Release / Empty</option>
+                                {patients.map((p) => (
+                                  <option key={p.id} value={p.id}>{p.name}</option>
+                                ))}
+                              </Select>
+                              <Button type="button" size="sm" onClick={() => handleAssignBed(b.id)}>Update</Button>
+                              {b.status === "Cleaning" && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="success"
+                                  onClick={async () => {
+                                    await api(`/api/admin/beds/${b.id}/ready`, { method: "PATCH" });
+                                    notify(`Bed ${b.bed_number} marked Available.`);
+                                    loadAll();
+                                  }}
+                                >
+                                  Mark ready
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            );
+          })}
+
           <Card>
             <CardHeader><CardTitle>Add ward bed</CardTitle></CardHeader>
             <CardContent>
@@ -633,61 +632,70 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               </form>
             </CardContent>
           </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Ward &amp; bed occupancy</CardTitle></CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Bed</TableHead><TableHead>Ward</TableHead><TableHead>Status</TableHead><TableHead>Patient</TableHead><TableHead>Action</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {beds.map((b) => (
-                    <TableRow key={b.id}>
-                      <TableCell className="font-semibold">{b.bed_number}</TableCell>
-                      <TableCell>{b.ward}</TableCell>
-                      <TableCell><StatusBadge status={b.status} /></TableCell>
-                      <TableCell>{b.patient_name || "—"}</TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-2">
-                          <Select
-                            aria-label={`Assign patient to ${b.bed_number}`}
-                            value={bedPatMap[b.id] || ""}
-                            onChange={(e) => setBedPatMap((p) => ({ ...p, [b.id]: e.target.value }))}
-                          >
-                            <option value="">Release / Empty</option>
-                            {patients.map((p) => (
-                              <option key={p.id} value={p.id}>{p.name}</option>
-                            ))}
-                          </Select>
-                          <Button type="button" size="sm" onClick={() => handleAssignBed(b.id)}>Update</Button>
-                          {b.status === "Cleaning" && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="success"
-                              onClick={async () => {
-                                await api(`/api/admin/beds/${b.id}/ready`, { method: "PATCH" });
-                                notify(`Bed ${b.bed_number} marked Available.`);
-                                loadAll();
-                              }}
-                            >
-                              Mark ready
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
         </div>
       )}
 
       {!loading && tab === "inventory" && (
         <div className="space-y-6 enter-panel">
+          <Card>
+            <CardHeader><CardTitle>Available medicines &amp; lab catalog (INR)</CardTitle></CardHeader>
+            <CardContent>
+              {catalog.length === 0 ? (
+                <EmptyState title="No medicines in catalog" description="Add a medicine below or upload a CSV file." />
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Name</TableHead><TableHead>Form</TableHead><TableHead>Purpose</TableHead><TableHead className="text-end">Price (INR)</TableHead><TableHead className="text-end">Stock</TableHead><TableHead>Action</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {catalog.map((i) => (
+                      <TableRow key={i.id}>
+                        <TableCell className="font-medium">{i.name}</TableCell>
+                        <TableCell><Badge>{i.category}</Badge></TableCell>
+                        <TableCell><TruncatedText text={i.purpose} /></TableCell>
+                        <TableCell className="text-end font-mono tabular-num">₹{Number(i.price_inr).toFixed(2)}</TableCell>
+                        <TableCell className="text-end tabular-num">{i.quantity} {i.unit}</TableCell>
+                        <TableCell>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            onClick={async () => {
+                              await api(`/api/admin/inventory/${i.id}`, { method: "DELETE" });
+                              loadAll();
+                            }}
+                          >
+                            Delete
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Add medicine manually</CardTitle></CardHeader>
+            <CardContent>
+              <form onSubmit={handleAddCatalog} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1"><Label htmlFor="iv-name">Name</Label><Input id="iv-name" value={ivName} onChange={(e) => setIvName(e.target.value)} required /></div>
+                <div className="space-y-1">
+                  <Label htmlFor="iv-cat">Form</Label>
+                  <Select id="iv-cat" value={ivCat} onChange={(e) => setIvCat(e.target.value)}>
+                    <option>Tablet</option><option>Injection</option><option>Syrup</option><option>Powder</option><option>Lab Test</option>
+                  </Select>
+                </div>
+                <div className="space-y-1"><Label htmlFor="iv-price">Price (INR)</Label><Input id="iv-price" type="number" step="0.01" value={ivPrice} onChange={(e) => setIvPrice(e.target.value)} required /></div>
+                <div className="space-y-1"><Label htmlFor="iv-qty">Stock qty</Label><Input id="iv-qty" type="number" value={ivQty} onChange={(e) => setIvQty(e.target.value)} required /></div>
+                <div className="space-y-1"><Label htmlFor="iv-unit">Unit</Label><Input id="iv-unit" value={ivUnit} onChange={(e) => setIvUnit(e.target.value)} required /></div>
+                <div className="space-y-1"><Label htmlFor="iv-purpose">Purpose</Label><Input id="iv-purpose" value={ivPurpose} onChange={(e) => setIvPurpose(e.target.value)} required /></div>
+                <div className="sm:col-span-3"><Button type="submit">Add medicine</Button></div>
+              </form>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-2">
               <div>
@@ -712,66 +720,59 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               </form>
             </CardContent>
           </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Add item manually</CardTitle></CardHeader>
-            <CardContent>
-              <form onSubmit={handleAddCatalog} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="space-y-1"><Label htmlFor="iv-name">Name</Label><Input id="iv-name" value={ivName} onChange={(e) => setIvName(e.target.value)} required /></div>
-                <div className="space-y-1">
-                  <Label htmlFor="iv-cat">Form</Label>
-                  <Select id="iv-cat" value={ivCat} onChange={(e) => setIvCat(e.target.value)}>
-                    <option>Tablet</option><option>Injection</option><option>Syrup</option><option>Powder</option><option>Lab Test</option>
-                  </Select>
-                </div>
-                <div className="space-y-1"><Label htmlFor="iv-price">Price (INR)</Label><Input id="iv-price" type="number" step="0.01" value={ivPrice} onChange={(e) => setIvPrice(e.target.value)} required /></div>
-                <div className="space-y-1"><Label htmlFor="iv-qty">Stock qty</Label><Input id="iv-qty" type="number" value={ivQty} onChange={(e) => setIvQty(e.target.value)} required /></div>
-                <div className="space-y-1"><Label htmlFor="iv-unit">Unit</Label><Input id="iv-unit" value={ivUnit} onChange={(e) => setIvUnit(e.target.value)} required /></div>
-                <div className="space-y-1"><Label htmlFor="iv-purpose">Purpose</Label><Input id="iv-purpose" value={ivPurpose} onChange={(e) => setIvPurpose(e.target.value)} required /></div>
-                <div className="sm:col-span-3"><Button type="submit">Add catalog item</Button></div>
-              </form>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Hospital pharmacy &amp; lab catalog (INR)</CardTitle></CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Name</TableHead><TableHead>Form</TableHead><TableHead>Purpose</TableHead><TableHead className="text-end">Price (INR)</TableHead><TableHead className="text-end">Stock</TableHead><TableHead>Action</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {catalog.map((i) => (
-                    <TableRow key={i.id}>
-                      <TableCell className="font-medium">{i.name}</TableCell>
-                      <TableCell><Badge>{i.category}</Badge></TableCell>
-                      <TableCell><TruncatedText text={i.purpose} /></TableCell>
-                      <TableCell className="text-end font-mono tabular-num">₹{Number(i.price_inr).toFixed(2)}</TableCell>
-                      <TableCell className="text-end tabular-num">{i.quantity} {i.unit}</TableCell>
-                      <TableCell>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="destructive"
-                          onClick={async () => {
-                            await api(`/api/admin/inventory/${i.id}`, { method: "DELETE" });
-                            loadAll();
-                          }}
-                        >
-                          Delete
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
         </div>
       )}
 
       {!loading && tab === "doctors" && (
         <div className="space-y-6 enter-panel">
+          {Object.entries(
+            doctors.reduce<Record<string, Doctor[]>>((groups, d) => {
+              const key = d.specialization || "General";
+              if (!groups[key]) groups[key] = [];
+              groups[key].push(d);
+              return groups;
+            }, {})
+          ).map(([spec, specDoctors]) => (
+            <Card key={spec}>
+              <CardHeader>
+                <CardTitle>{spec}</CardTitle>
+                <CardDescription>{specDoctors.length} specialist(s)</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Table>
+                  <TableHeader>
+                    <TableRow><TableHead>Doctor</TableHead><TableHead>Experience</TableHead><TableHead>Timings</TableHead><TableHead>Status</TableHead><TableHead>Actions</TableHead></TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {specDoctors.map((d) => (
+                      <TableRow key={d.id}>
+                        <TableCell className="font-medium">{d.name}</TableCell>
+                        <TableCell className="tabular-num">{d.experience_years} yrs</TableCell>
+                        <TableCell className="text-sm text-text-muted">{d.shift_slot || "Morning (09:00-14:00)"} · {d.shift_days || "Mon-Sat"}</TableCell>
+                        <TableCell><StatusBadge status={d.available ? "Available" : "Occupied"} /></TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-2">
+                            <Button type="button" size="sm" variant="outline" onClick={() => {
+                              setSchDoc(d);
+                              setSchSlot(d.shift_slot || "Morning (09:00-14:00)");
+                              setSchDays(d.shift_days || "Mon-Sat");
+                              setSchCap(String(d.daily_capacity || 25));
+                            }}>Schedule</Button>
+                            {d.user_id && (
+                              <Button type="button" size="sm" variant={d.is_active === false ? "success" : "destructive"} onClick={() => handleToggleUser(d.user_id!)}>
+                                {d.is_active === false ? "Activate" : "Deactivate"}
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          ))}
+
           <Card>
             <CardHeader><CardTitle>Add doctor</CardTitle></CardHeader>
             <CardContent>
@@ -785,71 +786,54 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               </form>
             </CardContent>
           </Card>
-
-          <Card>
-            <CardHeader><CardTitle>Doctors</CardTitle></CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow><TableHead>Name</TableHead><TableHead>Specialization</TableHead><TableHead className="text-end">Exp / Cap</TableHead><TableHead>Status</TableHead><TableHead>Actions</TableHead></TableRow>
-                </TableHeader>
-                <TableBody>
-                  {doctors.map((d) => (
-                    <TableRow key={d.id}>
-                      <TableCell className="font-medium">{d.name}</TableCell>
-                      <TableCell>{d.specialization}</TableCell>
-                      <TableCell className="text-end tabular-num min-w-32">
-                        <p className="mb-1 text-xs text-text-muted">{d.experience_years} yrs exp</p>
-                        <CapacityBar value={d.today_booked || 0} max={d.daily_capacity || 25} />
-                      </TableCell>
-                      <TableCell><StatusBadge status={d.available ? "Available" : "Occupied"} /></TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-2">
-                          <Button type="button" size="sm" variant="outline" onClick={() => {
-                            setSchDoc(d);
-                            setSchSlot(d.shift_slot || "Morning (09:00-14:00)");
-                            setSchDays(d.shift_days || "Mon-Sat");
-                            setSchCap(String(d.daily_capacity || 25));
-                          }}>Schedule</Button>
-                          {d.user_id && (
-                            <Button type="button" size="sm" variant={d.is_active === false ? "success" : "destructive"} onClick={() => handleToggleUser(d.user_id!)}>
-                              {d.is_active === false ? "Activate" : "Deactivate"}
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
         </div>
       )}
 
       {!loading && tab === "patients" && (
         <Card className="enter-panel">
-          <CardHeader><CardTitle>Patients directory</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle>Patients &amp; checkup history</CardTitle>
+            <CardDescription>Arrival date, attending doctor, doctor timings, and checkup status.</CardDescription>
+          </CardHeader>
           <CardContent>
             {patients.length === 0 ? (
               <EmptyState title="No patients registered" description="Patients appear here after registration or walk-in check-in." />
             ) : (
               <Table>
                 <TableHeader>
-                  <TableRow><TableHead className="text-end">ID</TableHead><TableHead>Name</TableHead><TableHead className="text-end">Age</TableHead><TableHead>Concern</TableHead><TableHead>Action</TableHead></TableRow>
+                  <TableRow><TableHead>Patient</TableHead><TableHead>Came on</TableHead><TableHead>Doctor &amp; Timings</TableHead><TableHead>Checkup / Status</TableHead><TableHead>Action</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
-                  {patients.map((p) => (
-                    <TableRow key={p.id}>
-                      <TableCell className="text-end tabular-num">{p.id}</TableCell>
-                      <TableCell className="font-medium">{p.name}</TableCell>
-                      <TableCell className="text-end tabular-num">{p.age}</TableCell>
-                      <TableCell>{p.disease}</TableCell>
-                      <TableCell>
-                        <Button type="button" size="sm" variant="destructive" onClick={() => setConfirmDelPat(p)}>Delete</Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {patients.map((p) => {
+                    const latestAppt = appts.find((a) => a.patient_id === p.id);
+                    const latestLog = dailyLogs.find((l) => l.patient_name === p.name);
+                    const docObj = doctors.find((d) => d.id === latestAppt?.doctor_id || d.name === (latestAppt?.doctor_name || latestLog?.doctor_name));
+                    const arrived = latestLog
+                      ? `${latestLog.visit_date} ${latestLog.completed_time}`
+                      : latestAppt?.appointment_date || p.created_at?.slice(0, 10) || "Registered";
+                    const docName = latestAppt?.doctor_name || latestLog?.doctor_name || "Pending assignment";
+                    const docTiming = docObj ? `${docObj.shift_slot || "Morning (09:00-14:00)"}` : "—";
+                    return (
+                      <TableRow key={p.id}>
+                        <TableCell>
+                          <p className="font-medium">{p.name}</p>
+                          <p className="text-xs text-text-muted">{p.age} yrs, {p.gender} · #{p.id}</p>
+                        </TableCell>
+                        <TableCell className="tabular-num text-sm">{arrived}</TableCell>
+                        <TableCell>
+                          <p className="font-medium">{docName}</p>
+                          <p className="text-xs text-text-muted">{docTiming}</p>
+                        </TableCell>
+                        <TableCell>
+                          <p className="text-sm">{latestLog?.diagnosis || latestAppt?.diagnosis || p.disease}</p>
+                          <StatusBadge status={latestAppt?.status || (latestLog ? "Completed" : "Registered")} />
+                        </TableCell>
+                        <TableCell>
+                          <Button type="button" size="sm" variant="destructive" onClick={() => setConfirmDelPat(p)}>Delete</Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
                 </TableBody>
               </Table>
             )}
@@ -860,29 +844,27 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       {!loading && tab === "receptionists" && (
         <div className="space-y-6 enter-panel">
           <Card>
-            <CardHeader><CardTitle>Add receptionist</CardTitle></CardHeader>
-            <CardContent>
-              <form onSubmit={handleAddRec} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div className="space-y-1"><Label htmlFor="rn-name">Full name</Label><Input id="rn-name" value={rnName} onChange={(e) => setRnName(e.target.value)} required /></div>
-                <div className="space-y-1"><Label htmlFor="rn-phone">Phone</Label><Input id="rn-phone" value={rnPhone} onChange={(e) => setRnPhone(e.target.value)} /></div>
-                <div className="space-y-1"><Label htmlFor="rn-email">Email</Label><Input id="rn-email" type="email" value={rnEmail} onChange={(e) => setRnEmail(e.target.value)} required /></div>
-                <div className="sm:col-span-3"><Button type="submit">Add receptionist</Button></div>
-              </form>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle>Receptionists</CardTitle></CardHeader>
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <CardTitle>Receptionists</CardTitle>
+                <CardDescription>Currently active and inactive front-desk staff.</CardDescription>
+              </div>
+              <div className="flex gap-2 tabular-num">
+                <Badge variant="success">Active: {receptionists.filter((r) => r.is_active).length}</Badge>
+                <Badge variant="danger">Inactive: {receptionists.filter((r) => !r.is_active).length}</Badge>
+              </div>
+            </CardHeader>
             <CardContent>
               <Table>
                 <TableHeader>
-                  <TableRow><TableHead>Name</TableHead><TableHead>Username</TableHead><TableHead>Status</TableHead><TableHead>Action</TableHead></TableRow>
+                  <TableRow><TableHead>Name</TableHead><TableHead>Username</TableHead><TableHead>Active Status</TableHead><TableHead>Action</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
-                  {receptionists.map((r) => (
+                  {[...receptionists].sort((a, b) => Number(b.is_active) - Number(a.is_active)).map((r) => (
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">{r.full_name || r.username}</TableCell>
                       <TableCell>{r.username}</TableCell>
-                      <TableCell><StatusBadge status={r.is_active ? r.status : "Rejected"} /></TableCell>
+                      <TableCell><StatusBadge status={r.is_active ? "Approved" : "Rejected"} /></TableCell>
                       <TableCell>
                         <Button type="button" size="sm" variant={r.is_active ? "destructive" : "success"} onClick={() => handleToggleUser(r.id)}>
                           {r.is_active ? "Deactivate" : "Activate"}
@@ -892,6 +874,18 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                   ))}
                 </TableBody>
               </Table>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Add receptionist</CardTitle></CardHeader>
+            <CardContent>
+              <form onSubmit={handleAddRec} className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="space-y-1"><Label htmlFor="rn-name">Full name</Label><Input id="rn-name" value={rnName} onChange={(e) => setRnName(e.target.value)} required /></div>
+                <div className="space-y-1"><Label htmlFor="rn-phone">Phone</Label><Input id="rn-phone" value={rnPhone} onChange={(e) => setRnPhone(e.target.value)} /></div>
+                <div className="space-y-1"><Label htmlFor="rn-email">Email</Label><Input id="rn-email" type="email" value={rnEmail} onChange={(e) => setRnEmail(e.target.value)} required /></div>
+                <div className="sm:col-span-3"><Button type="submit">Add receptionist</Button></div>
+              </form>
             </CardContent>
           </Card>
         </div>

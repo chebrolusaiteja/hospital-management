@@ -278,6 +278,10 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
                     )}
                     {cur.vitals && <p className="text-sm"><strong>Vitals:</strong> {cur.vitals}</p>}
                     <div className="flex flex-wrap gap-2 pt-2">
+                      <Button type="button" size="sm" variant="success" onClick={() => handleCompleteNext(cur.id)}>
+                        <ClipboardCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                        Complete Checkup
+                      </Button>
                       <Button
                         type="button"
                         size="sm"
@@ -290,19 +294,17 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
                           setFollowUp(cur.follow_up_date || "");
                         }}
                       >
-                        Add Rx / Notes
+                        Add Rx / Follow-Up
                       </Button>
-                      <Button type="button" size="sm" variant="success" onClick={() => handleCompleteNext(cur.id)}>
-                        <ClipboardCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                        Complete checkup &amp; call next
+                      <Button type="button" size="sm" variant="destructive" onClick={() => setIcuAppt(cur)}>
+                        Shift to ICU
                       </Button>
-                      {cur.assigned_bed ? (
+                      <Button type="button" size="sm" variant="outline" onClick={() => setReferAppt(cur)}>
+                        Refer Specialist
+                      </Button>
+                      {cur.assigned_bed && (
                         <Button type="button" size="sm" variant="outline" onClick={() => handleDischarge(cur.id)}>
-                          Discharge (empty {cur.assigned_bed})
-                        </Button>
-                      ) : (
-                        <Button type="button" size="sm" variant="destructive" onClick={() => setIcuAppt(cur)}>
-                          Recommend ICU shift
+                          Discharge Bed ({cur.assigned_bed})
                         </Button>
                       )}
                     </div>
