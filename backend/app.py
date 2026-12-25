@@ -3668,10 +3668,10 @@ def automation_low_stock():
     with db_cursor() as (conn, cur):
         cur.execute(
             """
-            SELECT id, item_name, category, stock, unit_price::float AS unit_price
-            FROM inventory
-            WHERE stock <= %s
-            ORDER BY stock ASC, item_name ASC
+            SELECT id, name, category, quantity, price_inr::float AS price_inr, unit
+            FROM inventory_items
+            WHERE quantity <= %s
+            ORDER BY quantity ASC, name ASC
             """,
             (threshold,),
         )

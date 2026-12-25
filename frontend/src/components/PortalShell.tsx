@@ -78,7 +78,7 @@ export function PortalShell({
     <TooltipProvider>
       <div className="min-h-screen bg-bg-default text-text-primary pb-20 lg:pb-0">
         <header className="sticky top-0 z-30 border-b border-border bg-bg-surface">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex w-full items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
             <div className="min-w-0">
               <h1 className="sr-only">{title}</h1>
               <BrandLogo />
@@ -116,7 +116,7 @@ export function PortalShell({
         </header>
 
         {!online && (
-          <div className="mx-auto max-w-7xl px-4 pt-4 sm:px-6">
+          <div className="w-full px-4 pt-4 sm:px-6 lg:px-8">
             <Alert variant="warning" title="Offline connection">
               <span className="inline-flex items-center gap-2">
                 <SignalMeter className="h-4 w-4" />
@@ -126,7 +126,7 @@ export function PortalShell({
           </div>
         )}
 
-        <div aria-live="polite" className="mx-auto max-w-7xl px-4 pt-3 sm:px-6">
+        <div aria-live="polite" className="w-full px-4 pt-3 sm:px-6 lg:px-8">
           {toast && (
             <Alert
               key={toast.id}
@@ -141,8 +141,8 @@ export function PortalShell({
           )}
         </div>
 
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
-          <aside className="hidden lg:block lg:col-span-3">
+        <div className="grid w-full grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12 lg:px-8">
+          <aside className="hidden lg:block lg:col-span-2">
             <nav aria-label="Portal sections" className="sticky top-20 flex flex-col gap-1.5 rounded-lg border border-border bg-bg-surface p-3">
               {navItems.map((item) => {
                 const active = item.id === activeTab;
@@ -167,7 +167,7 @@ export function PortalShell({
             </nav>
           </aside>
 
-          <main className="lg:col-span-9 space-y-6 min-w-0">{children}</main>
+          <main className="lg:col-span-10 space-y-6 min-w-0">{children}</main>
         </div>
 
         <nav

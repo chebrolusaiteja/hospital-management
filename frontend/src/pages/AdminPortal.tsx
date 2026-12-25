@@ -725,7 +725,12 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       {!loading && tab === "inventory" && (
         <div className="space-y-6 enter-panel">
           <Card>
-            <CardHeader><CardTitle>Available medicines &amp; lab catalog (INR)</CardTitle></CardHeader>
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>Available medicines &amp; lab catalog (INR)</CardTitle>
+              <Button type="button" variant="outline" size="sm" onClick={handleSeedDemo}>
+                Load Sample Medicines (12+)
+              </Button>
+            </CardHeader>
             <CardContent>
               {catalog.length === 0 ? (
                 <EmptyState title="No medicines in catalog" description="Add a medicine below or upload a CSV file." />
