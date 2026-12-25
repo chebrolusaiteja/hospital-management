@@ -6,6 +6,7 @@ import os
 import secrets
 import smtplib
 import subprocess
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -16,6 +17,7 @@ from datetime import datetime
 from functools import wraps
 from flask import Flask, Response, jsonify, redirect, render_template, request, session
 import psycopg2
+from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -29,12 +31,36 @@ DATABASE_URL = os.environ.get("DATABASE_URL")
 C_BINARY = os.path.join(os.path.dirname(__file__), "hospital.exe" if os.name == "nt" else "hospital")
 ROLE_HOME = {"Admin": "/admin", "Doctor": "/doctor", "Patient": "/patient", "Receptionist": "/receptionist"}
 _RATE_BUCKETS = defaultdict(list)
+_DB_POOL = None
+_DB_POOL_LOCK = threading.Lock()
+
+
+class _PooledConn:
+    def __init__(self, conn, pool):
+        self._conn = conn
+        self._pool = pool
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def close(self):
+        if self._conn is not None:
+            try:
+                self._pool.putconn(self._conn)
+            except Exception:
+                pass
+            self._conn = None
 
 
 def get_db():
+    global _DB_POOL
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL environment variable is not set")
-    return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+    if _DB_POOL is None:
+        with _DB_POOL_LOCK:
+            if _DB_POOL is None:
+                _DB_POOL = pg_pool.ThreadedConnectionPool(1, 15, DATABASE_URL, cursor_factory=RealDictCursor)
+    return _PooledConn(_DB_POOL.getconn(), _DB_POOL)
 
 
 @contextmanager
@@ -443,6 +469,9 @@ def init_db():
         );
         ALTER TABLE daily_treatment_logs ADD COLUMN IF NOT EXISTS discharged BOOLEAN DEFAULT FALSE;
         ALTER TABLE daily_treatment_logs ADD COLUMN IF NOT EXISTS discharged_at TIMESTAMP;
+        CREATE INDEX IF NOT EXISTS idx_appts_date_status_doc ON appointments(appointment_date, status, doctor_id);
+        CREATE INDEX IF NOT EXISTS idx_daily_logs_date ON daily_treatment_logs(visit_date);
+        CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at);
 
         CREATE TABLE IF NOT EXISTS leave_requests (
             id SERIAL PRIMARY KEY,
@@ -808,7 +837,7 @@ def get_resend_key():
     return None
 
 
-def send_resend_email(to_email, subject, text):
+def send_resend_email(to_email, subject, text, async_send=True):
     resend_key = get_resend_key()
     if not resend_key or not to_email or "@" not in str(to_email):
         return False
@@ -818,18 +847,25 @@ def send_resend_email(to_email, subject, text):
         "subject": subject,
         "text": text,
     }).encode("utf-8")
-    req = urllib.request.Request(
-        "https://api.resend.com/emails",
-        data=payload,
-        headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            return 200 <= resp.status < 300
-    except Exception as exc:
-        print(f"Resend email error: {exc}")
-        return False
+
+    def _deliver():
+        req = urllib.request.Request(
+            "https://api.resend.com/emails",
+            data=payload,
+            headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                return 200 <= resp.status < 300
+        except Exception as exc:
+            print(f"Resend email error: {exc}")
+            return False
+
+    if async_send:
+        threading.Thread(target=_deliver, daemon=True).start()
+        return True
+    return _deliver()
 
 
 def send_reset_email(to_email, reset_url):
@@ -2688,6 +2724,60 @@ def doctor_call_next():
         cur.execute("UPDATE appointments SET status = 'In Checkup' WHERE id = %s", (nxt["id"],))
         log_appointment_audit(cur, session["user"]["username"], f"Called next patient #{nxt['id']} ({nxt['patient_name']})", nxt["id"])
     return jsonify({"called": nxt})
+
+
+@app.route("/api/doctor/catalog", methods=["GET"])
+@login_required(roles=["Doctor"])
+def doctor_catalog():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            "SELECT id, name, category, purpose, price_inr::float AS price_inr, quantity, unit FROM inventory_items WHERE quantity > 0 ORDER BY category ASC, name ASC"
+        )
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/daily-summary-email", methods=["POST"])
+@login_required(roles=["Admin"])
+def admin_daily_summary_email():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT COUNT(*) AS completed_cnt,
+                   COALESCE(SUM(CASE WHEN paid THEN fee ELSE 0 END), 0)::float AS collected,
+                   COUNT(*) FILTER (WHERE NOT paid) AS unpaid_cnt
+            FROM daily_treatment_logs
+            WHERE visit_date = CURRENT_DATE
+            """
+        )
+        stats = cur.fetchone()
+        cur.execute(
+            """
+            SELECT COUNT(*) AS total_beds,
+                   COUNT(*) FILTER (WHERE status = 'Occupied') AS occupied_beds,
+                   COUNT(*) FILTER (WHERE ward = 'ICU' AND status = 'Occupied') AS icu_occupied,
+                   COUNT(*) FILTER (WHERE ward = 'ICU') AS icu_total
+            FROM beds
+            """
+        )
+        bed_stats = cur.fetchone()
+        cur.execute("SELECT email, username FROM users WHERE role = 'Admin' AND is_active = TRUE")
+        admins = cur.fetchall()
+    sent = 0
+    summary_text = (
+        f"Anshinkan — End-of-Day Summary ({datetime.utcnow().strftime('%Y-%m-%d')})\n\n"
+        f"Completed Checkups Today: {stats['completed_cnt']}\n"
+        f"Revenue Collected Today: ${stats['collected']:.2f}\n"
+        f"Unpaid Bills Today: {stats['unpaid_cnt']}\n"
+        f"Total Bed Occupancy: {bed_stats['occupied_beds']}/{bed_stats['total_beds']}\n"
+        f"ICU Occupancy: {bed_stats['icu_occupied']}/{bed_stats['icu_total']}\n\n"
+        f"— Anshinkan"
+    )
+    for adm in admins:
+        adm_email = adm.get("email") or (adm["username"] if "@" in (adm.get("username") or "") else None)
+        if send_resend_email(adm_email, f"Anshinkan — Daily Summary ({datetime.utcnow().strftime('%Y-%m-%d')})", summary_text):
+            sent += 1
+    return jsonify({"sent": sent, "completed": stats["completed_cnt"], "collected": stats["collected"]})
 
 
 @app.route("/api/doctor/appointments/<int:aid>/clinical", methods=["PATCH"])

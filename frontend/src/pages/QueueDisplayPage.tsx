@@ -41,8 +41,17 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
 
   useEffect(() => {
     load();
-    const t = setInterval(load, 10000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 10000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   const serving = (data?.appointments || []).filter((a) => a.status === "In Checkup");

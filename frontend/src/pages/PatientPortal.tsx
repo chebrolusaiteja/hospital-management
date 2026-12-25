@@ -120,8 +120,17 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
 
   useEffect(() => {
     loadAll();
-    const timer = setInterval(loadAll, 10000);
-    return () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") loadAll();
+    }, 10000);
+    const onVis = () => {
+      if (document.visibilityState === "visible") loadAll();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
   }, []);
 
   async function handleBook(e: React.FormEvent) {
@@ -542,7 +551,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
                       <Badge variant="success">You are next</Badge>
                     ) : (
                       <Badge variant="warning" className="tabular-num">
-                        {activeTok.ahead_count} ahead of you
+                        {activeTok.ahead_count} ahead · ~{(activeTok.ahead_count || 1) * 10} min wait
                       </Badge>
                     )}
                   </div>

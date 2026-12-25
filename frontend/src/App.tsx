@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { api, refreshCsrf } from "@/lib/api";
 import { LoadingPanel, PermissionDeniedState } from "@/components/PortalShell";
 import { PreLandingIntro, shouldShowPreLandingIntro } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { LandingPage } from "@/pages/LandingPage";
 import { DoctorInvitePage, LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from "@/pages/AuthPages";
-import { QueueDisplayPage } from "@/pages/QueueDisplayPage";
-import { PatientPortal } from "@/pages/PatientPortal";
-import { DoctorPortal } from "@/pages/DoctorPortal";
-import { ReceptionistPortal } from "@/pages/ReceptionistPortal";
-import { AdminPortal } from "@/pages/AdminPortal";
 import type { Role, User } from "@/types/hms";
+
+const QueueDisplayPage = lazy(() => import("@/pages/QueueDisplayPage").then((m) => ({ default: m.QueueDisplayPage })));
+const PatientPortal = lazy(() => import("@/pages/PatientPortal").then((m) => ({ default: m.PatientPortal })));
+const DoctorPortal = lazy(() => import("@/pages/DoctorPortal").then((m) => ({ default: m.DoctorPortal })));
+const ReceptionistPortal = lazy(() => import("@/pages/ReceptionistPortal").then((m) => ({ default: m.ReceptionistPortal })));
+const AdminPortal = lazy(() => import("@/pages/AdminPortal").then((m) => ({ default: m.AdminPortal })));
 
 export function App() {
   const [path, setPath] = useState(window.location.pathname + window.location.search);
@@ -96,7 +97,13 @@ export function App() {
   }
   if (pathname === "/privacy") return <LegalPage kind="privacy" onNavigate={navigate} />;
   if (pathname === "/terms") return <LegalPage kind="terms" onNavigate={navigate} />;
-  if (pathname === "/queue-display") return <QueueDisplayPage onNavigate={navigate} />;
+  if (pathname === "/queue-display") {
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-bg-default p-6"><div className="mx-auto max-w-4xl"><LoadingPanel /></div></div>}>
+        <QueueDisplayPage onNavigate={navigate} />
+      </Suspense>
+    );
+  }
 
   const roleRouteMap: Record<string, Role> = {
     "/patient": "Patient",
@@ -131,12 +138,16 @@ export function App() {
         </div>
       );
     }
-    if (requiredRole === "Patient") return <PatientPortal user={user} onLogout={handleLogout} />;
-    if (requiredRole === "Doctor") return <DoctorPortal user={user} onLogout={handleLogout} />;
-    if (requiredRole === "Receptionist") {
-      return <ReceptionistPortal user={user} onLogout={handleLogout} onNavigate={navigate} />;
-    }
-    if (requiredRole === "Admin") return <AdminPortal user={user} onLogout={handleLogout} />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-bg-default p-6"><div className="mx-auto max-w-4xl"><LoadingPanel /></div></div>}>
+        {requiredRole === "Patient" && <PatientPortal user={user} onLogout={handleLogout} />}
+        {requiredRole === "Doctor" && <DoctorPortal user={user} onLogout={handleLogout} />}
+        {requiredRole === "Receptionist" && (
+          <ReceptionistPortal user={user} onLogout={handleLogout} onNavigate={navigate} />
+        )}
+        {requiredRole === "Admin" && <AdminPortal user={user} onLogout={handleLogout} />}
+      </Suspense>
+    );
   }
 
   return <LandingPage user={user} onNavigate={navigate} />;

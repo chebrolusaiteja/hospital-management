@@ -382,6 +382,12 @@ export function ReceptionistPortal({
         { id: "leave", label: "Request Leave", icon: <CalendarOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
       ]}
     >
+      {icu && icu.requests.length > 0 && (
+        <Alert variant="error" title={`Urgent ICU Transfer Requested (${icu.requests.length})`}>
+          {icu.requests.map((r) => `${r.patient_name} (${r.doctor_name}: ${r.icu_reason})`).join(" · ")}
+        </Alert>
+      )}
+
       <div className="flex justify-end">
         <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("/queue-display")}>
           <Tv className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -681,6 +687,23 @@ export function ReceptionistPortal({
                               <option value="">Choose specialist...</option>
                               {renderDoctorOptions(false)}
                             </Select>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                const best = doctors
+                                  .filter((d) => d.available && !d.on_leave && (d.today_booked || 0) < (d.daily_capacity || 25))
+                                  .sort((a, b) => (b.experience_years || 0) - (a.experience_years || 0))[0];
+                                if (best) {
+                                  setRouteChoices((p) => ({ ...p, [a.id]: String(best.id) }));
+                                } else {
+                                  notify("No available doctors under capacity right now.", "error");
+                                }
+                              }}
+                            >
+                              Auto-Pick
+                            </Button>
                             <Button type="button" size="sm" onClick={() => handleRoute(a.id)}>
                               {a.token_number ? "Reassign" : "Approve & route"}
                             </Button>

@@ -17,7 +17,7 @@ import {
   formatDateWithDay,
   type ToastMessage,
 } from "@/components/PortalShell";
-import type { Appointment, Doctor, IcuStatus, LeaveRequest, QueueResult, User } from "@/types/hms";
+import type { Appointment, Doctor, IcuStatus, InventoryItem, LeaveRequest, QueueResult, User } from "@/types/hms";
 
 interface DoctorMeResponse {
   doctor: Doctor;
@@ -60,6 +60,8 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
   const [lvStart, setLvStart] = useState("");
   const [lvEnd, setLvEnd] = useState("");
   const [lvReason, setLvReason] = useState("");
+  const [meds, setMeds] = useState<InventoryItem[]>([]);
+  const [pickedMed, setPickedMed] = useState("");
 
   function notify(text: string, variant: "success" | "error" = "success") {
     setToast({ id: Date.now(), text, variant });
@@ -67,16 +69,18 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
 
   async function loadAll() {
     try {
-      const [docRes, icuRes, lvRes, heapRes] = await Promise.all([
+      const [docRes, icuRes, lvRes, heapRes, medRes] = await Promise.all([
         api<DoctorMeResponse>("/api/doctor/me"),
         api<IcuStatus>("/api/icu/status"),
         api<LeaveRequest[]>("/api/leaves"),
         api<QueueResult>("/api/queues/emergency"),
+        api<InventoryItem[]>("/api/doctor/catalog").catch(() => []),
       ]);
       setData(docRes);
       setIcu(icuRes);
       setLeaves(lvRes);
       setHeap(heapRes);
+      setMeds(medRes);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load doctor schedule.");
@@ -295,6 +299,17 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
                       </Badge>
                     )}
                     {cur.vitals && <p className="text-sm"><strong>Vitals:</strong> {cur.vitals}</p>}
+                    {(() => {
+                      const prev = (data.appointments || []).find(
+                        (a) => a.patient_id === cur.patient_id && a.id !== cur.id && a.status === "Completed"
+                      );
+                      return prev ? (
+                        <div className="rounded-md border border-border bg-bg-muted p-2.5 text-xs">
+                          <span className="font-semibold">Last visit ({prev.appointment_date}):</span>{" "}
+                          {prev.diagnosis || prev.disease || "Checkup"}{prev.prescription ? ` · Rx: ${prev.prescription}` : ""}
+                        </div>
+                      ) : null;
+                    })()}
                     <div className="flex flex-wrap gap-2 pt-2">
                       <Button type="button" size="sm" variant="success" onClick={() => handleCompleteNext(cur.id)}>
                         <ClipboardCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -570,7 +585,49 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
             <div className="space-y-1">
               <Label htmlFor="cl-rx">Prescription (Rx)</Label>
               <Textarea id="cl-rx" value={rx} onChange={(e) => setRx(e.target.value)} required />
+              {clinAppt?.allergies &&
+                clinAppt.allergies
+                  .toLowerCase()
+                  .split(/[,;\s]+/)
+                  .filter((w) => w.length > 2)
+                  .some((w) => rx.toLowerCase().includes(w)) && (
+                  <p className="text-xs font-medium text-danger">
+                    Warning: Prescription text matches patient allergy ({clinAppt.allergies}).
+                  </p>
+                )}
             </div>
+            {meds.length > 0 && (
+              <div className="space-y-2 rounded-md border border-border bg-bg-muted p-2.5">
+                <Label htmlFor="cl-med-pick" className="text-xs">Quick add from hospital pharmacy</Label>
+                <div className="flex flex-wrap gap-2">
+                  <Select
+                    id="cl-med-pick"
+                    value={pickedMed}
+                    onChange={(e) => setPickedMed(e.target.value)}
+                    className="flex-1 min-w-44"
+                  >
+                    <option value="">Choose medicine...</option>
+                    {meds.filter((m) => m.category !== "Lab Test").map((m) => (
+                      <option key={m.id} value={m.name}>{m.name} ({m.category})</option>
+                    ))}
+                  </Select>
+                  {["1-0-1 (5d)", "1-0-0 (5d)", "0-0-1 (5d)", "SOS"].map((dose) => (
+                    <Button
+                      key={dose}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!pickedMed}
+                      onClick={() => {
+                        setRx((prev) => (prev ? `${prev}, ${pickedMed} ${dose}` : `${pickedMed} ${dose}`));
+                      }}
+                    >
+                      + {dose}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="cl-lab">Lab test (optional)</Label>

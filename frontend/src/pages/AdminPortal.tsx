@@ -215,6 +215,15 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
     }
   }
 
+  async function handleEmailDailySummary() {
+    try {
+      const res = await api<{ sent: number; completed: number; collected: number }>("/api/admin/daily-summary-email", { method: "POST" });
+      notify(`Daily summary emailed to ${res.sent} Admin(s): ${res.completed} checkups, $${res.collected.toFixed(2)} collected.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not send daily summary.", "error");
+    }
+  }
+
   async function handleResendInvite(iid: number) {
     try {
       const res = await api<{ email_sent?: boolean }>(`/api/admin/invites/${iid}/resend`, { method: "POST" });
@@ -469,6 +478,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                   </a>
                 </Button>
                 <Button type="button" size="sm" onClick={handleSendReminders}>Send reminders</Button>
+                <Button type="button" variant="outline" size="sm" onClick={handleEmailDailySummary}>Email Daily Summary</Button>
                 <Button type="button" variant="outline" size="sm" onClick={handleSeedDemo}>Load Sample Data (12+)</Button>
               </div>
               {dailyLogs.length > 0 && (
