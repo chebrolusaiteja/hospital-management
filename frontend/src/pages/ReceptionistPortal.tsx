@@ -210,7 +210,7 @@ export function ReceptionistPortal({
   async function handleBook(e: React.FormEvent) {
     e.preventDefault();
     try {
-      await api("/api/appointments", {
+      const res = await api<{ token_number?: number; email_sent?: boolean }>("/api/appointments", {
         method: "POST",
         body: JSON.stringify({
           patient_id: bkPat,
@@ -221,7 +221,11 @@ export function ReceptionistPortal({
         }),
       });
       setBkNotes("");
-      notify("Appointment booked.");
+      notify(
+        `Appointment booked${res.token_number ? ` (Token #${res.token_number})` : ""}.${
+          res.email_sent ? " Confirmation sent to patient email." : ""
+        }`,
+      );
       loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not book appointment.", "error");

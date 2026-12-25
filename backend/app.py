@@ -2599,20 +2599,85 @@ def appointments():
     cur = conn.cursor()
     if request.method == "POST":
         d = request.get_json(force=True)
+        pid = int(d["patient_id"])
         doc_id = int(d["doctor_id"]) if d.get("doctor_id") else None
         status = "Assigned" if doc_id else "Pending Routing"
         priority = "Serious" if d.get("priority") == "Serious" else "Normal"
         appt_date = d.get("appointment_date") or datetime.utcnow().strftime("%Y-%m-%d")
         token_num = next_token_for_date(cur, appt_date) if doc_id else None
-        cur.execute(
-            "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee, token_number, approved_at, priority) VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s IS NOT NULL THEN NOW() ELSE NULL END, %s) RETURNING *",
-            (int(d["patient_id"]), doc_id, appt_date, status, d.get("notes", ""), parse_fee(d.get("fee"), 50.0), token_num, token_num, priority),
-        )
-        row = cur.fetchone()
+        row = None
+        if doc_id:
+            cur.execute(
+                "SELECT id FROM appointments WHERE patient_id = %s AND status = 'Pending Routing' ORDER BY id ASC LIMIT 1",
+                (pid,),
+            )
+            pending_row = cur.fetchone()
+            if pending_row:
+                cur.execute(
+                    """
+                    UPDATE appointments
+                    SET doctor_id = %s, appointment_date = %s, status = 'Assigned',
+                        notes = COALESCE(NULLIF(%s, ''), notes),
+                        token_number = %s, approved_at = NOW(), priority = %s
+                    WHERE id = %s
+                    RETURNING *
+                    """,
+                    (doc_id, appt_date, d.get("notes", ""), token_num, priority, pending_row["id"]),
+                )
+                row = cur.fetchone()
+        if not row:
+            cur.execute(
+                "INSERT INTO appointments (patient_id, doctor_id, appointment_date, status, notes, fee, token_number, approved_at, priority) VALUES (%s, %s, %s, %s, %s, %s, %s, CASE WHEN %s IS NOT NULL THEN NOW() ELSE NULL END, %s) RETURNING *",
+                (pid, doc_id, appt_date, status, d.get("notes", ""), parse_fee(d.get("fee"), 50.0), token_num, token_num, priority),
+            )
+            row = cur.fetchone()
+        email_sent = False
+        if doc_id and row:
+            log_appointment_audit(
+                cur,
+                session["user"]["username"],
+                f"Booked & routed appointment #{row['id']} (Token #{token_num})",
+                row["id"],
+                routed_by=session["user"]["username"],
+            )
+            cur.execute(
+                """
+                SELECT u.email, p.name AS patient_name, p.age AS patient_age, p.gender AS patient_gender,
+                       p.phone AS patient_phone, p.disease, d.name AS doc_name, COALESCE(d.specialization, '') AS doc_spec
+                FROM patients p
+                LEFT JOIN users u ON u.patient_id = p.id
+                LEFT JOIN doctors d ON d.id = %s
+                WHERE p.id = %s
+                """,
+                (doc_id, pid),
+            )
+            info = cur.fetchone()
+            if info and info.get("email"):
+                disease_text = info.get("disease") or d.get("notes") or "General Checkup"
+                email_sent = send_resend_email(
+                    info["email"],
+                    f"Anshinkan — Appointment Confirmed (Token #{token_num})",
+                    f"Hello {info['patient_name']},\n\n"
+                    f"Your appointment on {appt_date} has been confirmed.\n\n"
+                    f"Token Number: #{token_num}\n"
+                    f"Patient: {info['patient_name']} ({info['patient_age']} yrs, {info['patient_gender']}, {info.get('patient_phone') or 'N/A'})\n"
+                    f"Disease / Symptoms: {disease_text}\n"
+                    f"Assigned Doctor: {info['doc_name']} ({info['doc_spec']})\n\n"
+                    f"— Anshinkan",
+                )
         conn.commit()
         cur.close()
         conn.close()
-        return jsonify(row), 201
+        if doc_id and row:
+            notify_queue_change()
+            emit_n8n_event("appointment.routed", {
+                "appointment_id": row["id"],
+                "token_number": token_num,
+                "doctor_id": doc_id,
+                "appointment_date": str(appt_date),
+                "routed_by": session["user"]["username"],
+            })
+        return jsonify({**row, "email_sent": email_sent}), 201
 
     q_raw = request.args.get('q', '').strip()
     q = f"%{q_raw}%"
