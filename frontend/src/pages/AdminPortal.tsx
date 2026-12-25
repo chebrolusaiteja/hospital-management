@@ -27,7 +27,7 @@ import {
   TruncatedText,
   type ToastMessage,
 } from "@/components/PortalShell";
-import { CapacityBar, RadialGauge, TrendSparkline } from "@/components/MotionPrimitives";
+import { CapacityBar, RadialGauge } from "@/components/MotionPrimitives";
 import type {
   AuditLog,
   Bed,
@@ -474,15 +474,11 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <CardTitle>Daily completed treatment log</CardTitle>
-              {dailyLogs.length > 1 && (
-                <TrendSparkline
-                  points={Object.values(
-                    dailyLogs.reduce<Record<string, number>>((acc, item) => {
-                      const d = item.visit_date || "Today";
-                      acc[d] = (acc[d] || 0) + 1;
-                      return acc;
-                    }, {})
-                  )}
+              {dailyLogs.length > 0 && (
+                <RadialGauge
+                  value={dailyLogs.filter((r) => r.paid).length}
+                  max={dailyLogs.length}
+                  label="Settled bills"
                 />
               )}
             </div>

@@ -1,12 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --color-bg-default: #F9FAFB;
+  --color-bg-default: #FFFFFF;
   --color-bg-surface: #FFFFFF;
-  --color-bg-muted: #F3F4F6;
+  --color-bg-muted: #F4F4F4;
   --color-text-primary: #0D0D0D;
-  --color-text-muted: #52525B;
-  --color-border: #E5E7EB;
+  --color-text-muted: #5D5D5D;
+  --color-border: #E5E5E5;
   --color-accent: #0D0D0D;
   --color-on-accent: #FFFFFF;
   --color-danger: #B91C1C;
@@ -17,18 +17,18 @@
   --color-bg-warning: #FEF3C7;
   --color-bg-danger: #FEE2E2;
   --color-bg-success: #DCFCE7;
-  --font-heading: "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-body: "Fira Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
 .dark {
-  --color-bg-default: #0D0D0D;
+  --color-bg-default: #212121;
   --color-bg-surface: #171717;
-  --color-bg-muted: #212121;
-  --color-text-primary: #F4F4F5;
-  --color-text-muted: #A1A1AA;
-  --color-border: #2E2E32;
-  --color-accent: #FAFAFA;
+  --color-bg-muted: #2F2F2F;
+  --color-text-primary: #ECECEC;
+  --color-text-muted: #B4B4B4;
+  --color-border: #383838;
+  --color-accent: #FFFFFF;
   --color-on-accent: #0D0D0D;
   --color-danger: #F87171;
   --color-on-danger: #0D0D0D;
