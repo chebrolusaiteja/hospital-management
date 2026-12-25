@@ -708,8 +708,8 @@ def register():
     full_name = d.get("full_name", "").strip()
     if role not in ("Patient", "Doctor", "Receptionist") or not username or not password or not full_name:
         return jsonify({"error": "Please fill all required fields"}), 400
-    if role == "Patient" and (not email or "@" not in email):
-        return jsonify({"error": "A valid email address is required for patient registration"}), 400
+    if not email or "@" not in email:
+        return jsonify({"error": "A valid email address is required"}), 400
 
     conn = get_db()
     cur = conn.cursor()
@@ -938,7 +938,32 @@ def decide_application(uid):
     conn.commit()
     cur.close()
     conn.close()
-    return jsonify({"status": decision})
+
+    email_sent = False
+    target_email = u.get("email") or (u["username"] if "@" in (u.get("username") or "") else None)
+    if target_email:
+        login_url = f"{request.host_url.rstrip('/')}/login"
+        if decision == "Approved":
+            spec_line = f"Specialization: {u['specialization']}\n" if u.get("specialization") else ""
+            email_sent = send_resend_email(
+                target_email,
+                f"Anshinkan — {u['role']} Application Approved",
+                f"Hello {u.get('full_name') or u['username']},\n\n"
+                f"Your {u['role']} application to join Anshinkan has been Approved by Admin.\n"
+                f"{spec_line}"
+                f"Username: {u['username']}\n"
+                f"Sign in here: {login_url}\n\n"
+                f"— Anshinkan",
+            )
+        else:
+            email_sent = send_resend_email(
+                target_email,
+                f"Anshinkan — {u['role']} Application Update",
+                f"Hello {u.get('full_name') or u['username']},\n\n"
+                f"Your {u['role']} application to join Anshinkan was declined by Admin.\n\n"
+                f"— Anshinkan",
+            )
+    return jsonify({"status": decision, "email_sent": email_sent})
 
 
 def send_setup_link(cur, user_id, target_email, subject="MediCore HMS — Set Your Password"):

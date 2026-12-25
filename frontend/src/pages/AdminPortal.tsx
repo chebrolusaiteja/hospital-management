@@ -197,11 +197,11 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
 
   async function handleDecideApp(uid: number, decision: "Approved" | "Rejected") {
     try {
-      await api(`/api/admin/applications/${uid}/decision`, {
+      const res = await api<{ email_sent?: boolean }>(`/api/admin/applications/${uid}/decision`, {
         method: "POST",
         body: JSON.stringify({ decision }),
       });
-      notify(`Application ${decision}.`);
+      notify(res.email_sent ? `Application ${decision}. Email sent via Resend.` : `Application ${decision}.`);
       loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Decision failed.", "error");
