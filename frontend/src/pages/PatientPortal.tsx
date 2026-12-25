@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { Calendar, FileText, Pill, Printer, Star, User as UserIcon } from "lucide-react";
+import { Calendar, FileText, Pill, Printer, RefreshCw, Star, Tv, User as UserIcon } from "lucide-react";
+import { SyncCountdownRing } from "@/components/MotionPrimitives";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,6 +20,17 @@ import {
 } from "@/components/PortalShell";
 import type { Appointment, FamilyMember, InventoryItem, Patient, User } from "@/types/hms";
 
+interface QueueDisplayData {
+  appointments: Array<{
+    token_number: number;
+    status: string;
+    patient_name: string;
+    doctor_name: string;
+    specialization: string;
+  }>;
+  opd: Array<{ token: number; name: string }>;
+}
+
 interface PatientMeResponse {
   patient: Patient;
   family: FamilyMember[];
@@ -30,6 +42,8 @@ interface PatientMeResponse {
 export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [tab, setTab] = useState("appointments");
   const [data, setData] = useState<PatientMeResponse | null>(null);
+  const [queueData, setQueueData] = useState<QueueDisplayData | null>(null);
+  const [syncCycle, setSyncCycle] = useState(0);
   const [catalog, setCatalog] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -76,12 +90,15 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
 
   async function loadAll() {
     try {
-      const [meRes, catRes] = await Promise.all([
+      const [meRes, catRes, qRes] = await Promise.all([
         api<PatientMeResponse>("/api/patient/me"),
         api<InventoryItem[]>("/api/patient/pharmacy"),
+        api<QueueDisplayData>("/api/queue-display"),
       ]);
       setData(meRes);
       setCatalog(catRes);
+      setQueueData(qRes);
+      setSyncCycle((c) => c + 1);
       if (meRes.patient) {
         setName(meRes.patient.name || "");
         setAge(String(meRes.patient.age ?? ""));
@@ -103,7 +120,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
 
   useEffect(() => {
     loadAll();
-    const timer = setInterval(loadAll, 20000);
+    const timer = setInterval(loadAll, 10000);
     return () => clearInterval(timer);
   }, []);
 
@@ -256,6 +273,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
       toast={toast}
       navItems={[
         { id: "appointments", label: "My Appointments", icon: <Calendar className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
+        { id: "tv", label: "Waiting Hall TV", icon: <Tv className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "pharmacy", label: "Lab & Pharmacy", icon: <Pill className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "profile", label: "Profile & Family", icon: <UserIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
       ]}
@@ -486,6 +504,144 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
               )}
             </CardContent>
           </Card>
+        </div>
+      )}
+
+      {!loading && data && tab === "tv" && (
+        <div className="space-y-6 enter-panel">
+          <Card>
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle>Your Live Queue Status</CardTitle>
+                <CardDescription>Auto-refreshes every 10 seconds as checkups complete.</CardDescription>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={loadAll}>
+                <SyncCountdownRing cycleKey={syncCycle} />
+                <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                Refresh
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {activeTok ? (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-border bg-bg-muted p-4">
+                  <div>
+                    <p className="font-mono text-lg font-bold tabular-num">
+                      Token #{activeTok.token_number}
+                    </p>
+                    <p className="text-sm text-text-muted">
+                      {activeTok.appointment_date} · {activeTok.doctor_name}
+                    </p>
+                  </div>
+                  <div className="text-end">
+                    {activeTok.status === "In Checkup" ? (
+                      <Badge variant="success">Now in Checkup</Badge>
+                    ) : (activeTok.ahead_count ?? 0) === 0 ? (
+                      <Badge variant="success">You are next</Badge>
+                    ) : (
+                      <Badge variant="warning" className="tabular-num">
+                        {activeTok.ahead_count} ahead of you
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              ) : data.opd_status ? (
+                <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-border bg-bg-muted p-4">
+                  <div>
+                    <p className="font-mono text-lg font-bold tabular-num">
+                      Walk-In OPD #{data.opd_status.token}
+                    </p>
+                    <p className="text-sm text-text-muted">Front-desk sequential queue</p>
+                  </div>
+                  <Badge variant={data.opd_status.ahead === 0 ? "success" : "warning"} className="tabular-num">
+                    {data.opd_status.ahead === 0 ? "You are next" : `${data.opd_status.ahead} ahead of you`}
+                  </Badge>
+                </div>
+              ) : (
+                <EmptyState
+                  title="No active token right now"
+                  description="Book an appointment or wait for Receptionist approval to track your live queue position."
+                />
+              )}
+            </CardContent>
+          </Card>
+
+          {queueData && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <Card className="lg:col-span-5">
+                <CardHeader>
+                  <CardTitle>Now in Checkup</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {queueData.appointments.filter((a) => a.status === "In Checkup").length === 0 ? (
+                    <EmptyState title="No active checkups" description="Patients currently with a doctor appear here." />
+                  ) : (
+                    queueData.appointments
+                      .filter((a) => a.status === "In Checkup")
+                      .map((a) => {
+                        const isMine = activeTok?.token_number === a.token_number;
+                        return (
+                          <div key={a.token_number} className="motion-token-step flex items-center justify-between rounded-md border border-border bg-bg-muted p-3">
+                            <div>
+                              <p className="font-semibold">
+                                {isMine ? `${a.patient_name} (You)` : `Token #${a.token_number}`}
+                              </p>
+                              <p className="text-xs text-text-muted">
+                                {a.doctor_name} · {a.specialization}
+                              </p>
+                            </div>
+                            <Badge variant="success" className="tabular-num">Token #{a.token_number}</Badge>
+                          </div>
+                        );
+                      })
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="lg:col-span-7">
+                <CardHeader>
+                  <CardTitle>Waiting List</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {queueData.appointments.filter((a) => a.status === "Assigned").length === 0 ? (
+                    <EmptyState title="Waiting list is clear" description="Approved tokens waiting for checkup appear here." />
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead className="text-end">Token</TableHead>
+                          <TableHead>Patient</TableHead>
+                          <TableHead>Doctor</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {queueData.appointments
+                          .filter((a) => a.status === "Assigned")
+                          .map((a) => {
+                            const isMine = activeTok?.token_number === a.token_number;
+                            return (
+                              <TableRow key={a.token_number} className={isMine ? "bg-bg-muted font-semibold" : undefined}>
+                                <TableCell className="text-end font-mono tabular-num">#{a.token_number}</TableCell>
+                                <TableCell>
+                                  {isMine ? (
+                                    <span className="inline-flex items-center gap-2">
+                                      <span>{a.patient_name}</span>
+                                      <Badge variant="success">You</Badge>
+                                    </span>
+                                  ) : (
+                                    <span className="text-text-muted">Waiting patient</span>
+                                  )}
+                                </TableCell>
+                                <TableCell>{a.doctor_name}</TableCell>
+                              </TableRow>
+                            );
+                          })}
+                      </TableBody>
+                    </Table>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          )}
         </div>
       )}
 
