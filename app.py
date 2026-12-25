@@ -700,6 +700,30 @@ def get_resend_key():
     return None
 
 
+def send_resend_email(to_email, subject, text):
+    resend_key = get_resend_key()
+    if not resend_key or not to_email or "@" not in str(to_email):
+        return False
+    payload = json.dumps({
+        "from": os.environ.get("RESEND_FROM", "Anshinkan <onboarding@resend.dev>"),
+        "to": [to_email],
+        "subject": subject,
+        "text": text,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except Exception as exc:
+        print(f"Resend email error: {exc}")
+        return False
+
+
 def send_reset_email(to_email, reset_url):
     resend_key = get_resend_key()
     if resend_key:
@@ -1435,11 +1459,13 @@ def decide_leave(lid):
     decision = d.get("decision")
     if decision not in ("Approved", "Rejected"):
         return jsonify({"error": "Invalid decision"}), 400
+    emails_sent = 0
     with db_cursor(commit=True) as (conn, cur):
         cur.execute(
             """
             UPDATE leave_requests SET status = %s WHERE id = %s
-            RETURNING id, staff_name, role, start_date::text AS start_date, end_date::text AS end_date, status
+            RETURNING id, user_id, doctor_id, staff_name, role, specialization,
+                      start_date::text AS start_date, end_date::text AS end_date, reason, status
             """,
             (decision, lid),
         )
@@ -1447,7 +1473,37 @@ def decide_leave(lid):
         if not row:
             return jsonify({"error": "Leave request not found"}), 404
         log_audit(cur, session["user"]["username"], f"{decision} leave #{lid} for {row['staff_name']} ({row['start_date']} to {row['end_date']})")
-    return jsonify(row)
+
+        status_word = "Accepted (Approved)" if decision == "Approved" else "Denied (Rejected)"
+        cur.execute("SELECT email, username FROM users WHERE id = %s", (row["user_id"],))
+        staff_user = cur.fetchone()
+        if staff_user:
+            staff_email = staff_user.get("email") or (staff_user["username"] if "@" in (staff_user.get("username") or "") else None)
+            if send_resend_email(
+                staff_email,
+                f"Anshinkan — Leave Request {status_word} ({row['start_date']} to {row['end_date']})",
+                f"Hello {row['staff_name']},\n\n"
+                f"Your leave request from {row['start_date']} to {row['end_date']} "
+                f"(Reason: {row['reason'] or 'N/A'}) has been {status_word} by Admin.\n\n"
+                f"— Anshinkan",
+            ):
+                emails_sent += 1
+
+        if row["role"] == "Doctor":
+            cur.execute("SELECT email, username FROM users WHERE role = 'Receptionist' AND is_active = TRUE")
+            for rec in cur.fetchall():
+                rec_email = rec.get("email") or (rec["username"] if "@" in (rec.get("username") or "") else None)
+                if send_resend_email(
+                    rec_email,
+                    f"Anshinkan — Doctor Leave {status_word}: {row['staff_name']}",
+                    f"Front Desk Notice,\n\n"
+                    f"Leave request for {row['staff_name']} ({row.get('specialization') or 'Specialist'}) "
+                    f"from {row['start_date']} to {row['end_date']} has been {status_word} by Admin.\n"
+                    + ("Please reroute affected appointments accordingly.\n\n" if decision == "Approved" else "Doctor remains on regular schedule.\n\n")
+                    + "— Anshinkan",
+                ):
+                    emails_sent += 1
+    return jsonify({**row, "emails_sent": emails_sent})
 
 
 @app.route("/api/admin/daily-logs/export")

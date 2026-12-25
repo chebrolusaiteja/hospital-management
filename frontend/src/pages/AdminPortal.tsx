@@ -200,11 +200,15 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
 
   async function handleDecideLeave(lid: number, decision: "Approved" | "Rejected") {
     try {
-      await api(`/api/admin/leaves/${lid}/decision`, {
+      const res = await api<{ emails_sent?: number }>(`/api/admin/leaves/${lid}/decision`, {
         method: "POST",
         body: JSON.stringify({ decision }),
       });
-      notify(`Leave ${decision}.`);
+      notify(
+        res.emails_sent
+          ? `Leave ${decision}. ${res.emails_sent} Resend notification(s) sent.`
+          : `Leave ${decision}.`
+      );
       loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Leave decision failed.", "error");
