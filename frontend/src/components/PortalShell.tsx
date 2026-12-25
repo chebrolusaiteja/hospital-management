@@ -285,6 +285,14 @@ export function formatDateWithDay(iso?: string | null): string {
   });
 }
 
+export function countLeaveDays(start?: string | null, end?: string | null): number | null {
+  if (!start || !end) return null;
+  const s = new Date(start);
+  const e = new Date(end);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime()) || e < s) return null;
+  return Math.floor((e.getTime() - s.getTime()) / 86400000) + 1;
+}
+
 export function StatusBadge({ status }: { status: string }) {
   const variant =
     status === "Completed" || status === "Approved" || status === "Available" || status === "Paid"

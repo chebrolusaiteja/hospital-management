@@ -14,6 +14,7 @@ import {
   PortalShell,
   StatusBadge,
   TruncatedText,
+  countLeaveDays,
   formatDateWithDay,
   type ToastMessage,
 } from "@/components/PortalShell";
@@ -506,7 +507,15 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
                 <div className="space-y-1.5">
                   <Label htmlFor="dlv-end">To (Date / Day / Year)</Label>
                   <Input id="dlv-end" type="date" value={lvEnd} onChange={(e) => setLvEnd(e.target.value)} required />
-                  {lvEnd && <p className="text-xs text-text-muted">{formatDateWithDay(lvEnd)}</p>}
+                  {lvEnd && (
+                    <p className="text-xs text-text-muted">
+                      {formatDateWithDay(lvEnd)}
+                      {(() => {
+                        const days = countLeaveDays(lvStart, lvEnd);
+                        return days ? ` · ${days} day${days > 1 ? "s" : ""}` : "";
+                      })()}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1.5 sm:col-span-3">
                   <Label htmlFor="dlv-reason">Reason</Label>

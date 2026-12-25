@@ -95,6 +95,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   const [dlTo, setDlTo] = useState("");
   const [dlDoc, setDlDoc] = useState("");
   const [dlPat, setDlPat] = useState("");
+  const [patSearch, setPatSearch] = useState("");
 
   // Beds
   const [nbWard, setNbWard] = useState("ICU");
@@ -928,9 +929,20 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
 
       {!loading && tab === "patients" && (
         <Card className="enter-panel">
-          <CardHeader>
-            <CardTitle>Patients &amp; checkup history</CardTitle>
-            <CardDescription>Arrival date, attending doctor, doctor timings, and checkup status.</CardDescription>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <CardTitle>Patients &amp; checkup history</CardTitle>
+              <CardDescription>Arrival date, attending doctor, doctor timings, and checkup status.</CardDescription>
+            </div>
+            <div className="space-y-1 sm:w-64">
+              <Label htmlFor="adm-pat-search">Search patient</Label>
+              <Input
+                id="adm-pat-search"
+                type="search"
+                value={patSearch}
+                onChange={(e) => setPatSearch(e.target.value)}
+              />
+            </div>
           </CardHeader>
           <CardContent>
             {patients.length === 0 ? (
@@ -941,7 +953,12 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                   <TableRow><TableHead>Patient</TableHead><TableHead>Came on</TableHead><TableHead>Doctor &amp; Timings</TableHead><TableHead>Checkup / Status</TableHead><TableHead>Action</TableHead></TableRow>
                 </TableHeader>
                 <TableBody>
-                  {patients.map((p) => {
+                  {patients
+                    .filter((p) => {
+                      const q = patSearch.trim().toLowerCase();
+                      return !q || `${p.name} ${p.phone} ${p.disease}`.toLowerCase().includes(q);
+                    })
+                    .map((p) => {
                     const latestAppt = appts.find((a) => a.patient_id === p.id);
                     const latestLog = dailyLogs.find((l) => l.patient_name === p.name);
                     const docObj = doctors.find((d) => d.id === latestAppt?.doctor_id || d.name === (latestAppt?.doctor_name || latestLog?.doctor_name));
