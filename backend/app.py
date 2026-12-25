@@ -19,19 +19,23 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 import psycopg2
 from psycopg2 import pool as pg_pool
 from psycopg2.extras import RealDictCursor
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("HTTPS"))
+app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 C_BINARY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hospital.exe" if os.name == "nt" else "hospital")
 ROLE_HOME = {"Admin": "/admin", "Doctor": "/doctor", "Patient": "/patient", "Receptionist": "/receptionist"}
 _RATE_BUCKETS = defaultdict(list)
+_RATE_LOCK = threading.Lock()
 _DB_POOL = None
 _DB_POOL_LOCK = threading.Lock()
 _CACHE = {}
@@ -79,7 +83,7 @@ class _PooledConn:
     def close(self):
         if self._conn is not None:
             try:
-                self._pool.putconn(self._conn)
+                self._pool.putconn(self._conn, close=bool(getattr(self._conn, "closed", 0)))
             except Exception:
                 pass
             self._conn = None
@@ -92,8 +96,12 @@ def get_db():
     if _DB_POOL is None:
         with _DB_POOL_LOCK:
             if _DB_POOL is None:
-                _DB_POOL = pg_pool.ThreadedConnectionPool(1, 15, DATABASE_URL, cursor_factory=RealDictCursor)
-    return _PooledConn(_DB_POOL.getconn(), _DB_POOL)
+                _DB_POOL = pg_pool.ThreadedConnectionPool(1, 36, DATABASE_URL, cursor_factory=RealDictCursor)
+    conn = _DB_POOL.getconn()
+    if getattr(conn, "closed", 0):
+        _DB_POOL.putconn(conn, close=True)
+        conn = _DB_POOL.getconn()
+    return _PooledConn(conn, _DB_POOL)
 
 
 @contextmanager
@@ -132,7 +140,7 @@ def verify_turnstile(token, expected_action):
         return True
     if not token or len(token) > 2048:
         return False
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0].strip()
+    ip = request.remote_addr or ""
     data = urllib.parse.urlencode({"secret": secret, "response": token, "remoteip": ip}).encode("utf-8")
     req = urllib.request.Request("https://challenges.cloudflare.com/turnstile/v0/siteverify", data=data, method="POST")
     try:
@@ -158,13 +166,14 @@ def verify_csrf():
 
 def is_rate_limited(bucket_key, limit=10, window=60):
     now = time.time()
-    ip = request.headers.get("X-Forwarded-For", request.remote_addr or "unknown").split(",")[0].strip()
+    ip = request.remote_addr or "unknown"
     key = f"{bucket_key}:{ip}"
-    _RATE_BUCKETS[key] = [t for t in _RATE_BUCKETS[key] if now - t < window]
-    if len(_RATE_BUCKETS[key]) >= limit:
-        return True
-    _RATE_BUCKETS[key].append(now)
-    return False
+    with _RATE_LOCK:
+        _RATE_BUCKETS[key] = [t for t in _RATE_BUCKETS[key] if now - t < window]
+        if len(_RATE_BUCKETS[key]) >= limit:
+            return True
+        _RATE_BUCKETS[key].append(now)
+        return False
 
 
 @app.after_request
@@ -3196,12 +3205,21 @@ def queue_display_page():
 def queue_stream():
     def generate():
         last_v = -1
-        while True:
-            with _QUEUE_COND:
-                if _QUEUE_VERSION == last_v:
-                    _QUEUE_COND.wait(timeout=15)
-                last_v = _QUEUE_VERSION
-            yield f"data: {json.dumps({'v': last_v})}\n\n"
+        try:
+            while True:
+                changed = False
+                with _QUEUE_COND:
+                    if _QUEUE_VERSION == last_v:
+                        _QUEUE_COND.wait(timeout=15)
+                    if _QUEUE_VERSION != last_v:
+                        last_v = _QUEUE_VERSION
+                        changed = True
+                if changed:
+                    yield f"data: {json.dumps({'v': last_v})}\n\n"
+                else:
+                    yield ": keepalive\n\n"
+        except GeneratorExit:
+            return
     return Response(generate(), mimetype="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
