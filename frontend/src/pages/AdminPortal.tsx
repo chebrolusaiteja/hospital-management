@@ -221,7 +221,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   async function handleEmailDailySummary() {
     try {
       const res = await api<{ sent: number; completed: number; collected: number }>("/api/admin/daily-summary-email", { method: "POST" });
-      notify(`Daily summary emailed to ${res.sent} Admin(s): ${res.completed} checkups, $${res.collected.toFixed(2)} collected.`);
+      notify(`Daily summary emailed to ${res.sent} Admin(s): ${res.completed} checkups, ₹${res.collected.toFixed(2)} collected.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not send daily summary.", "error");
     }
@@ -544,7 +544,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                         {r.feedback_rating && <Badge>Rating {r.feedback_rating}/5</Badge>}
                       </TableCell>
                       <TableCell className="text-end tabular-num">
-                        <p>${Number(r.fee || 50).toFixed(2)}</p>
+                        <p>₹{Number(r.fee || 50).toFixed(2)}</p>
                         <StatusBadge status={r.paid ? "Paid" : "Pending"} />
                       </TableCell>
                     </TableRow>

@@ -609,6 +609,7 @@ def init_db():
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
 
 
 def login_required(roles=None):
@@ -1007,6 +1008,8 @@ def complete_password_reset():
 
 @app.route("/api/auth/check-account", methods=["POST"])
 def auth_check_account():
+    if is_rate_limited("auth_check", limit=10, window=60):
+        return jsonify({"error": "Too many attempts. Please wait a minute."}), 429
     d = request.get_json(force=True)
     identifier = (d.get("email") or "").strip()
     if not identifier:
@@ -1030,6 +1033,8 @@ def auth_check_account():
 
 @app.route("/api/auth/setup-password", methods=["POST"])
 def auth_setup_password():
+    if is_rate_limited("auth_setup", limit=5, window=60):
+        return jsonify({"error": "Too many attempts. Please wait a minute."}), 429
     d = request.get_json(force=True)
     identifier = (d.get("email") or "").strip()
     new_pwd = d.get("password") or ""
@@ -1042,6 +1047,7 @@ def auth_setup_password():
             SET password_hash = %s, needs_password_setup = FALSE
             WHERE (LOWER(email) = LOWER(%s) OR LOWER(username) = LOWER(%s))
               AND COALESCE(needs_password_setup, FALSE) = TRUE
+              AND status = 'Approved'
             RETURNING id, username, role
             """,
             (generate_password_hash(new_pwd), identifier, identifier),
@@ -1097,6 +1103,7 @@ def decide_application(uid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
 
     email_sent = False
     target_email = u.get("email") or (u["username"] if "@" in (u.get("username") or "") else None)
@@ -1251,6 +1258,7 @@ def doctor_invite_response():
         if action == "accept":
             cur.execute("UPDATE users SET status = 'Approved' WHERE id = %s", (inv["user_id"],))
             log_audit(cur, inv["username"], f"{inv['role'] if 'role' in inv else 'Staff'} {doc_name} accepted invitation to join")
+            cache_invalidate("doctors:")
             for adm in admins:
                 adm_email = adm.get("email") or (adm["username"] if "@" in (adm.get("username") or "") else None)
                 send_resend_email(
@@ -1527,16 +1535,28 @@ def icu_status():
 def request_icu_shift(aid):
     d = request.get_json(silent=True) or {}
     reason = (d.get("reason") or "Critical condition — requires ICU monitoring").strip()
+    user = session["user"]
     with db_cursor(commit=True) as (conn, cur):
-        cur.execute(
-            """
-            UPDATE appointments
-            SET icu_requested = TRUE, icu_reason = %s, icu_requested_at = NOW(), priority = 'Serious'
-            WHERE id = %s
-            RETURNING id, patient_id, icu_requested, icu_reason
-            """,
-            (reason, aid),
-        )
+        if user["role"] == "Doctor":
+            cur.execute(
+                """
+                UPDATE appointments
+                SET icu_requested = TRUE, icu_reason = %s, icu_requested_at = NOW(), priority = 'Serious'
+                WHERE id = %s AND doctor_id = %s
+                RETURNING id, patient_id, icu_requested, icu_reason
+                """,
+                (reason, aid, user.get("doctor_id")),
+            )
+        else:
+            cur.execute(
+                """
+                UPDATE appointments
+                SET icu_requested = TRUE, icu_reason = %s, icu_requested_at = NOW(), priority = 'Serious'
+                WHERE id = %s
+                RETURNING id, patient_id, icu_requested, icu_reason
+                """,
+                (reason, aid),
+            )
         row = cur.fetchone()
         if not row:
             return jsonify({"error": "Appointment not found"}), 404
@@ -1932,6 +1952,7 @@ def admin_seed_demo():
                     (pat_ids["Aarav Rao"], ehosp, edate, edoc, etype, eamt, enotes),
                 )
 
+    cache_invalidate("doctors:", "pharmacy:")
     return jsonify({"message": "Loaded 12+ synthetic records across all portals and detailed audit logs."})
 
 
@@ -2372,6 +2393,7 @@ def modify_patient(pid):
     cur.close()
     conn.close()
     cache_invalidate("doctors:")
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -2483,6 +2505,7 @@ def toggle_doctor_availability(did):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     cache_invalidate("doctors:")
     return jsonify(row)
 
@@ -2695,6 +2718,7 @@ def pay_appointment(aid):
     cur.close()
     conn.close()
     cache_invalidate("doctors:")
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -2718,6 +2742,7 @@ def update_appointment_status(aid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     cache_invalidate("doctors:")
     return jsonify(row)
 
@@ -2895,7 +2920,7 @@ def admin_daily_summary_email():
     summary_text = (
         f"Anshinkan — End-of-Day Summary ({datetime.utcnow().strftime('%Y-%m-%d')})\n\n"
         f"Completed Checkups Today: {stats['completed_cnt']}\n"
-        f"Revenue Collected Today: ${stats['collected']:.2f}\n"
+        f"Revenue Collected Today: ₹{stats['collected']:.2f}\n"
         f"Unpaid Bills Today: {stats['unpaid_cnt']}\n"
         f"Total Bed Occupancy: {bed_stats['occupied_beds']}/{bed_stats['total_beds']}\n"
         f"ICU Occupancy: {bed_stats['icu_occupied']}/{bed_stats['icu_total']}\n\n"
@@ -2932,6 +2957,7 @@ def save_clinical_notes(aid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     cache_invalidate("doctors:")
     return jsonify(row)
 
@@ -3140,7 +3166,18 @@ def get_external_record_file(rid):
         if user["role"] == "Patient":
             cur.execute("SELECT file_name, file_data FROM external_records WHERE id = %s AND patient_id = %s", (rid, user.get("patient_id")))
         else:
-            cur.execute("SELECT file_name, file_data FROM external_records WHERE id = %s", (rid,))
+            cur.execute(
+                """
+                SELECT er.file_name, er.file_data
+                FROM external_records er
+                WHERE er.id = %s
+                  AND EXISTS (
+                    SELECT 1 FROM appointments a
+                    WHERE a.patient_id = er.patient_id AND a.doctor_id = %s
+                  )
+                """,
+                (rid, user.get("doctor_id")),
+            )
         row = cur.fetchone()
     if not row or not row.get("file_data"):
         return jsonify({"error": "File not found"}), 404
@@ -3291,6 +3328,7 @@ def update_patient_profile():
     cur.close()
     conn.close()
     cache_invalidate("doctors:")
+    cache_invalidate("doctors:")
     return jsonify(row)
 
 
@@ -3308,6 +3346,7 @@ def cancel_own_appointment(aid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row or {"error": "Cannot cancel this appointment"}), 200 if row else 400
 
 
@@ -3329,6 +3368,7 @@ def reschedule_own_appointment(aid):
     conn.commit()
     cur.close()
     conn.close()
+    cache_invalidate("doctors:")
     return jsonify(row or {"error": "Cannot reschedule this appointment"}), 200 if row else 400
 
 

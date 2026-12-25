@@ -11,4 +11,4 @@ RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 5000
-CMD ["sh", "-c", "gunicorn --preload --chdir /app/backend -w 2 -b 0.0.0.0:${PORT:-5000} app:app"]
+CMD ["sh", "-c", "gunicorn --preload --chdir /app/backend -w 1 --worker-class gthread --threads 16 -b 0.0.0.0:${PORT:-5000} app:app"]

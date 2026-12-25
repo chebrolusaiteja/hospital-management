@@ -478,7 +478,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
                           {a.prescription && <p className="mt-1 text-xs text-text-muted">Rx: {a.prescription}</p>}
                         </TableCell>
                         <TableCell className="text-end tabular-num">
-                          <p className="font-semibold">${Number(a.fee || 50).toFixed(2)}</p>
+                          <p className="font-semibold">₹{Number(a.fee || 50).toFixed(2)}</p>
                           <div className="mt-1 flex justify-end">
                             <StatusBadge status={a.paid ? "Paid" : "Pending"} />
                           </div>
@@ -1060,7 +1060,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
               <p><strong>Diagnosis:</strong> {receiptAppt.diagnosis || "—"}</p>
               <p><strong>Prescription:</strong> {receiptAppt.prescription || "—"}</p>
               <p className="tabular-num">
-                <strong>Total:</strong> ${Number(receiptAppt.fee || 50).toFixed(2)} ({receiptAppt.paid ? "Paid" : "Unpaid"})
+                <strong>Total:</strong> ₹{Number(receiptAppt.fee || 50).toFixed(2)} ({receiptAppt.paid ? "Paid" : "Unpaid"})
               </p>
               <Button type="button" className="no-print" onClick={() => window.print()}>
                 <Printer className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />

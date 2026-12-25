@@ -675,7 +675,7 @@ export function ReceptionistPortal({
                         <TableCell className="tabular-num">{a.appointment_date}</TableCell>
                         <TableCell><StatusBadge status={a.status} /></TableCell>
                         <TableCell className="text-end tabular-num">
-                          <p>${Number(a.fee || 50).toFixed(2)}</p>
+                          <p>₹{Number(a.fee || 50).toFixed(2)}</p>
                           <StatusBadge status={a.paid ? "Paid" : "Pending"} />
                         </TableCell>
                         <TableCell>
@@ -693,9 +693,22 @@ export function ReceptionistPortal({
                               size="sm"
                               variant="outline"
                               onClick={() => {
-                                const best = doctors
-                                  .filter((d) => d.available && !d.on_leave && (d.today_booked || 0) < (d.daily_capacity || 25))
-                                  .sort((a, b) => (b.experience_years || 0) - (a.experience_years || 0))[0];
+                                const text = `${a.disease || ""} ${a.notes || ""}`.toLowerCase();
+                                const specHints: Array<[RegExp, string]> = [
+                                  [/heart|chest|bp|hypertension|cardiac|palpit|angio|dyspnea/, "cardio"],
+                                  [/skin|rash|itch|dermat|allergic/, "dermat"],
+                                  [/tooth|teeth|dental|caries|canal|gum/, "dent"],
+                                  [/head|migraine|vertigo|numb|nerve|seizure|neuro/, "neuro"],
+                                ];
+                                const matchedHint = specHints.find(([re]) => re.test(text))?.[1];
+                                const pool = doctors.filter(
+                                  (d) => d.available && !d.on_leave && (d.today_booked || 0) < (d.daily_capacity || 25)
+                                );
+                                const specPool = matchedHint
+                                  ? pool.filter((d) => (d.specialization || "").toLowerCase().includes(matchedHint))
+                                  : pool.filter((d) => (d.specialization || "").toLowerCase().includes("general"));
+                                const candidates = specPool.length > 0 ? specPool : pool;
+                                const best = candidates.sort((x, y) => (y.experience_years || 0) - (x.experience_years || 0))[0];
                                 if (best) {
                                   setRouteChoices((p) => ({ ...p, [a.id]: String(best.id) }));
                                 } else {
@@ -922,11 +935,11 @@ export function ReceptionistPortal({
           </DialogHeader>
           <form onSubmit={handlePay} className="space-y-4">
             <div className="space-y-1">
-              <Label htmlFor="pay-c">Consultation fee ($)</Label>
+              <Label htmlFor="pay-c">Consultation fee (₹)</Label>
               <Input id="pay-c" type="number" step="0.01" value={cFee} onChange={(e) => setCFee(e.target.value)} required />
             </div>
             <div className="space-y-1">
-              <Label htmlFor="pay-l">Lab / procedure fee ($)</Label>
+              <Label htmlFor="pay-l">Lab / procedure fee (₹)</Label>
               <Input id="pay-l" type="number" step="0.01" value={lFee} onChange={(e) => setLFee(e.target.value)} required />
             </div>
             <Button type="submit" variant="success">Mark paid &amp; generate receipt</Button>
