@@ -140,6 +140,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   const [confirmDelPat, setConfirmDelPat] = useState<Patient | null>(null);
   const [confirmDelMed, setConfirmDelMed] = useState<InventoryItem | null>(null);
   const [confirmCancelInv, setConfirmCancelInv] = useState<PendingInvite | null>(null);
+  const [n8nStatus, setN8nStatus] = useState<{ webhook_configured: boolean; secret_configured: boolean; api_key_configured: boolean; endpoints: string[] } | null>(null);
 
   function notify(text: string, variant: "success" | "error" = "success") {
     setToast({ id: Date.now(), text, variant });
@@ -162,7 +163,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       if (auFrom) qsAudit.set("from_date", auFrom);
       if (auTo) qsAudit.set("to_date", auTo);
 
-      const [lRes, apRes, aRes, lvRes, bRes, cRes, docRes, pRes, rRes, invRes, auRes] = await Promise.all([
+      const [lRes, apRes, aRes, lvRes, bRes, cRes, docRes, pRes, rRes, invRes, auRes, n8nRes] = await Promise.all([
         api<DailyLog[]>(`/api/admin/daily-logs?${qsLogs.toString()}`),
         api<Appointment[]>("/api/appointments?limit=300"),
         api<StaffApp[]>("/api/admin/applications"),
@@ -174,6 +175,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
         api<ReceptionistUser[]>("/api/admin/receptionists"),
         api<PendingInvite[]>("/api/admin/invites"),
         api<AuditLog[]>(`/api/admin/audit?${qsAudit.toString()}`),
+        api<{ webhook_configured: boolean; secret_configured: boolean; api_key_configured: boolean; endpoints: string[] }>("/api/admin/n8n/status"),
       ]);
       setDailyLogs(lRes);
       setAppts(apRes);
@@ -186,6 +188,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       setReceptionists(rRes);
       setInvites(invRes);
       setAudit(auRes);
+      setN8nStatus(n8nRes);
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load admin dashboard.");
@@ -224,6 +227,15 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       notify(`Daily summary emailed to ${res.sent} Admin(s): ${res.completed} checkups, ₹${res.collected.toFixed(2)} collected.`);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not send daily summary.", "error");
+    }
+  }
+
+  async function handleTestN8n() {
+    try {
+      const res = await api<{ ok: boolean; message: string }>("/api/admin/n8n/test", { method: "POST" });
+      notify(res.message);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not trigger n8n test webhook.", "error");
     }
   }
 
@@ -1069,6 +1081,33 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       )}
 
       {!loading && tab === "audit" && (
+        <div className="space-y-4 enter-panel">
+          {n8nStatus && (
+            <Card>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+                <div>
+                  <CardTitle>n8n Workflow Automation</CardTitle>
+                  <CardDescription>
+                    Outbound events: appointment.routed, patient.icu_shift, emergency.admitted, leave.decided, doctor.invited
+                  </CardDescription>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={n8nStatus.webhook_configured ? "success" : "default"}>
+                    Webhook: {n8nStatus.webhook_configured ? "Configured" : "Not Set"}
+                  </Badge>
+                  <Badge variant={n8nStatus.api_key_configured ? "success" : "default"}>
+                    API Key: {n8nStatus.api_key_configured ? "Configured" : "Not Set"}
+                  </Badge>
+                  <Button type="button" variant="outline" size="sm" onClick={handleTestN8n} disabled={!n8nStatus.webhook_configured}>
+                    Test n8n Webhook
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent className="text-xs text-text-muted">
+                Inbound endpoints (require <code className="font-mono">X-Automation-Key</code>): {n8nStatus.endpoints.join(" · ")}
+              </CardContent>
+            </Card>
+          )}
         <Card className="enter-panel">
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1138,6 +1177,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
             </Table>
           </CardContent>
         </Card>
+        </div>
       )}
 
       <Dialog open={Boolean(schDoc)} onOpenChange={(o) => !o && setSchDoc(null)}>

@@ -157,11 +157,52 @@ def verify_turnstile(token, expected_action):
 
 @app.before_request
 def verify_csrf():
+    if request.path.startswith("/api/automation/"):
+        return
     if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/"):
         expected = session.get("_csrf_token")
         provided = request.headers.get("X-CSRFToken")
         if not expected or not provided or not secrets.compare_digest(expected, provided):
             return jsonify({"error": "Invalid or missing CSRF token"}), 403
+
+
+def emit_n8n_event(event_type, payload):
+    webhook_url = (os.environ.get("N8N_WEBHOOK_URL") or "").strip()
+    if not webhook_url:
+        return False
+    body = json.dumps({
+        "event": event_type,
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "data": payload,
+    }, default=str).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    secret = (os.environ.get("N8N_WEBHOOK_SECRET") or "").strip()
+    if secret:
+        headers["X-Webhook-Secret"] = secret
+
+    def _send():
+        try:
+            req = urllib.request.Request(webhook_url, data=body, headers=headers, method="POST")
+            with urllib.request.urlopen(req, timeout=5):
+                pass
+        except Exception as exc:
+            print(f"n8n webhook ({event_type}) skipped: {exc}")
+
+    threading.Thread(target=_send, daemon=True).start()
+    return True
+
+
+def require_automation_key(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        expected = (os.environ.get("N8N_API_KEY") or "").strip()
+        provided = (request.headers.get("X-Automation-Key") or "").strip()
+        if not expected:
+            return jsonify({"error": "N8N_API_KEY is not configured on the server"}), 503
+        if not provided or not secrets.compare_digest(expected, provided):
+            return jsonify({"error": "Invalid or missing X-Automation-Key"}), 401
+        return fn(*args, **kwargs)
+    return wrapper
 
 
 def is_rate_limited(bucket_key, limit=10, window=60):
@@ -1153,6 +1194,14 @@ def decide_application(uid):
                 f"Your {u['role']} application to join Anshinkan was declined by Admin.\n\n"
                 f"— Anshinkan",
             )
+    emit_n8n_event("staff.application_decided", {
+        "user_id": uid,
+        "role": u["role"],
+        "name": u.get("full_name") or u["username"],
+        "email": target_email,
+        "decision": decision,
+        "specialization": u.get("specialization"),
+    })
     return jsonify({"status": decision, "email_sent": email_sent})
 
 
@@ -1231,6 +1280,16 @@ def admin_create_doctor():
             f"— Anshinkan",
         )
         log_audit(cur, session["user"]["username"], f"Invited Doctor {name} ({spec})")
+    emit_n8n_event("doctor.invited", {
+        "doctor_id": doc["id"],
+        "name": name,
+        "specialization": spec,
+        "email": email,
+        "phone": phone,
+        "shift_slot": shift_slot,
+        "shift_days": shift_days,
+        "daily_capacity": daily_cap,
+    })
     return jsonify({**doc, "email_sent": email_sent}), 201
 
 
@@ -1570,6 +1629,12 @@ def request_icu_shift(aid):
         if not row:
             return jsonify({"error": "Appointment not found"}), 404
         log_appointment_audit(cur, session["user"]["username"], f"Requested ICU shift for appointment #{aid}: {reason}", aid)
+    emit_n8n_event("patient.icu_shift", {
+        "appointment_id": aid,
+        "patient_id": row["patient_id"],
+        "reason": reason,
+        "requested_by": session["user"]["username"],
+    })
     return jsonify(row)
 
 
@@ -2265,6 +2330,15 @@ def decide_leave(lid):
                     + "— Anshinkan",
                 ):
                     emails_sent += 1
+    emit_n8n_event("leave.decided", {
+        "leave_id": lid,
+        "staff_name": row["staff_name"],
+        "role": row["role"],
+        "specialization": row.get("specialization"),
+        "start_date": row["start_date"],
+        "end_date": row["end_date"],
+        "decision": decision,
+    })
     return jsonify({**row, "emails_sent": emails_sent})
 
 
@@ -2637,7 +2711,6 @@ def route_appointment(aid):
             aid,
             routed_by=session["user"]["username"],
         )
-    notify_queue_change()
         try:
             cur.execute(
                 """
@@ -2678,6 +2751,14 @@ def route_appointment(aid):
                 )
         except Exception:
             pass
+    notify_queue_change()
+    emit_n8n_event("appointment.routed", {
+        "appointment_id": aid,
+        "token_number": token_num,
+        "doctor_id": doc_id,
+        "appointment_date": str(existing["appointment_date"]),
+        "routed_by": session["user"]["username"],
+    })
     return jsonify(row)
 
 
@@ -3515,7 +3596,107 @@ def emergency_queue_api():
         cur.execute("DELETE FROM emergency_queue")
         for item in res["result"]:
             cur.execute("INSERT INTO emergency_queue (priority, name) VALUES (%s, %s)", (item["priority"], item["name"]))
+    if action == "push":
+        emit_n8n_event("emergency.admitted", {
+            "patient_name": d.get("name", "Patient"),
+            "priority": d.get("priority", 5),
+            "admitted_by": session["user"]["username"],
+        })
     return jsonify(res)
+
+
+@app.route("/api/admin/n8n/status", methods=["GET"])
+@login_required(roles=["Admin"])
+def admin_n8n_status():
+    return jsonify({
+        "webhook_configured": bool((os.environ.get("N8N_WEBHOOK_URL") or "").strip()),
+        "secret_configured": bool((os.environ.get("N8N_WEBHOOK_SECRET") or "").strip()),
+        "api_key_configured": bool((os.environ.get("N8N_API_KEY") or "").strip()),
+        "endpoints": [
+            "/api/automation/daily-summary",
+            "/api/automation/upcoming-appointments",
+            "/api/automation/low-stock",
+        ],
+    })
+
+
+@app.route("/api/admin/n8n/test", methods=["POST"])
+@login_required(roles=["Admin"])
+def admin_n8n_test():
+    if not (os.environ.get("N8N_WEBHOOK_URL") or "").strip():
+        return jsonify({"error": "N8N_WEBHOOK_URL is not configured in environment variables"}), 400
+    emit_n8n_event("test", {
+        "triggered_by": session["user"]["username"],
+        "message": "Anshinkan n8n webhook test",
+    })
+    return jsonify({"ok": True, "message": "Test event dispatched to n8n webhook."})
+
+
+@app.route("/api/automation/daily-summary", methods=["GET"])
+@require_automation_key
+def automation_daily_summary():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT COUNT(*) AS completed_cnt,
+                   COALESCE(SUM(CASE WHEN paid THEN fee ELSE 0 END), 0)::float AS collected,
+                   COUNT(*) FILTER (WHERE NOT paid) AS unpaid_cnt
+            FROM daily_treatment_logs
+            WHERE visit_date = CURRENT_DATE
+            """
+        )
+        stats = cur.fetchone()
+        cur.execute(
+            """
+            SELECT COUNT(*) AS total_beds,
+                   COUNT(*) FILTER (WHERE status = 'Occupied') AS occupied_beds,
+                   COUNT(*) FILTER (WHERE ward = 'ICU' AND status = 'Occupied') AS icu_occupied,
+                   COUNT(*) FILTER (WHERE ward = 'ICU') AS icu_total
+            FROM beds
+            """
+        )
+        beds = cur.fetchone()
+    return jsonify({"date": datetime.utcnow().strftime("%Y-%m-%d"), "currency": "INR", **stats, **beds})
+
+
+@app.route("/api/automation/upcoming-appointments", methods=["GET"])
+@require_automation_key
+def automation_upcoming_appointments():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT a.id, a.appointment_date::text AS appointment_date, a.token_number, a.status,
+                   p.name AS patient_name, p.phone AS patient_phone, u.email AS patient_email,
+                   COALESCE(d.name, 'Unassigned') AS doctor_name, COALESCE(d.specialization, '') AS specialization
+            FROM appointments a
+            JOIN patients p ON p.id = a.patient_id
+            LEFT JOIN users u ON u.patient_id = a.patient_id
+            LEFT JOIN doctors d ON d.id = a.doctor_id
+            WHERE a.appointment_date IN (CURRENT_DATE, CURRENT_DATE + INTERVAL '1 day')
+              AND a.status IN ('Assigned', 'Pending Routing')
+            ORDER BY a.appointment_date ASC, a.token_number ASC NULLS LAST
+            """
+        )
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/automation/low-stock", methods=["GET"])
+@require_automation_key
+def automation_low_stock():
+    threshold = max(1, min(100, int(request.args.get("threshold", 10))))
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT id, item_name, category, stock, unit_price::float AS unit_price
+            FROM inventory
+            WHERE stock <= %s
+            ORDER BY stock ASC, item_name ASC
+            """,
+            (threshold,),
+        )
+        rows = cur.fetchall()
+    return jsonify(rows)
 
 
 @app.route("/api/queues/opd", methods=["GET", "POST"])

@@ -1,0 +1,78 @@
+{
+  "name": "Anshinkan Hospital Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "anshinkan-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Anshinkan Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 240]
+    },
+    {
+      "parameters": {
+        "dataType": "string",
+        "value1": "={{ $json.body.event }}",
+        "rules": {
+          "rules": [
+            { "value2": "appointment.routed" },
+            { "value2": "patient.icu_shift" },
+            { "value2": "emergency.admitted" },
+            { "value2": "leave.decided" },
+            { "value2": "doctor.invited" },
+            { "value2": "test" }
+          ]
+        }
+      },
+      "id": "event-router",
+      "name": "Route by Event Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 2,
+      "position": [480, 240]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "cronExpression", "expression": "0 20 * * *" }]
+        }
+      },
+      "id": "daily-cron",
+      "name": "Daily 8 PM Summary Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [240, 500]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ANSHINKAN_BASE_URL }}/api/automation/daily-summary",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Automation-Key", "value": "={{ $env.N8N_API_KEY }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "fetch-summary",
+      "name": "Fetch Daily Summary (INR)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 500]
+    }
+  ],
+  "connections": {
+    "Anshinkan Event Webhook": {
+      "main": [[{ "node": "Route by Event Type", "type": "main", "index": 0 }]]
+    },
+    "Daily 8 PM Summary Trigger": {
+      "main": [[{ "node": "Fetch Daily Summary (INR)", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}
