@@ -28,7 +28,8 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("HTTPS"))
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
-C_BINARY = os.path.join(os.path.dirname(__file__), "hospital.exe" if os.name == "nt" else "hospital")
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+C_BINARY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hospital.exe" if os.name == "nt" else "hospital")
 ROLE_HOME = {"Admin": "/admin", "Doctor": "/doctor", "Patient": "/patient", "Receptionist": "/receptionist"}
 _RATE_BUCKETS = defaultdict(list)
 _DB_POOL = None
@@ -610,7 +611,7 @@ def run_c_engine(op, args):
 
 
 def serve_spa():
-    dist_index = os.path.join(os.path.dirname(__file__), "frontend", "dist", "index.html")
+    dist_index = os.path.join(ROOT_DIR, "frontend", "dist", "index.html")
     if os.path.exists(dist_index):
         with open(dist_index, "r", encoding="utf-8") as fh:
             html = fh.read()
@@ -622,8 +623,15 @@ def serve_spa():
 @app.route("/assets/<path:filename>")
 def spa_assets(filename):
     from flask import send_from_directory
-    assets_dir = os.path.join(os.path.dirname(__file__), "frontend", "dist", "assets")
+    assets_dir = os.path.join(ROOT_DIR, "frontend", "dist", "assets")
     return send_from_directory(assets_dir, filename)
+
+
+@app.route("/favicon.svg")
+def spa_favicon():
+    from flask import send_from_directory
+    dist_dir = os.path.join(ROOT_DIR, "frontend", "dist")
+    return send_from_directory(dist_dir, "favicon.svg", mimetype="image/svg+xml")
 
 
 # ---------- Page Routes ----------

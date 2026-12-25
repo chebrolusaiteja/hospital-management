@@ -5,10 +5,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev &
 WORKDIR /app
 COPY . /app
 
-RUN gcc hospital.c -O2 -o hospital
-RUN pip install --no-cache-dir -r requirements.txt
+RUN gcc backend/hospital.c -O2 -o backend/hospital
+RUN pip install --no-cache-dir -r backend/requirements.txt
 RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 5000
-CMD ["sh", "-c", "gunicorn --preload -w 2 -b 0.0.0.0:${PORT:-5000} app:app"]
+CMD ["sh", "-c", "gunicorn --preload --chdir /app/backend -w 2 -b 0.0.0.0:${PORT:-5000} app:app"]
