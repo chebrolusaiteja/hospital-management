@@ -60,6 +60,18 @@ interface ReceptionistUser {
   is_active: boolean;
 }
 
+interface PendingInvite {
+  id: number;
+  user_id: number;
+  doctor_id?: number | null;
+  role: "Doctor" | "Receptionist";
+  full_name: string;
+  email: string;
+  specialization?: string | null;
+  phone?: string | null;
+  expires_at: string;
+}
+
 export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [tab, setTab] = useState("daily-logs");
   const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
@@ -71,6 +83,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [receptionists, setReceptionists] = useState<ReceptionistUser[]>([]);
+  const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [audit, setAudit] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -81,6 +94,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
   const [dlFrom, setDlFrom] = useState("");
   const [dlTo, setDlTo] = useState("");
   const [dlDoc, setDlDoc] = useState("");
+  const [dlPat, setDlPat] = useState("");
 
   // Beds
   const [nbWard, setNbWard] = useState("ICU");
@@ -138,13 +152,14 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
         qsLogs.set("date", dlDate);
       }
       if (dlDoc.trim()) qsLogs.set("doctor", dlDoc.trim());
+      if (dlPat.trim()) qsLogs.set("patient", dlPat.trim());
 
       const qsAudit = new URLSearchParams();
       if (auActor.trim()) qsAudit.set("actor", auActor.trim());
       if (auFrom) qsAudit.set("from_date", auFrom);
       if (auTo) qsAudit.set("to_date", auTo);
 
-      const [lRes, apRes, aRes, lvRes, bRes, cRes, docRes, pRes, rRes, auRes] = await Promise.all([
+      const [lRes, apRes, aRes, lvRes, bRes, cRes, docRes, pRes, rRes, invRes, auRes] = await Promise.all([
         api<DailyLog[]>(`/api/admin/daily-logs?${qsLogs.toString()}`),
         api<Appointment[]>("/api/appointments?limit=300"),
         api<StaffApp[]>("/api/admin/applications"),
@@ -154,6 +169,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
         api<Doctor[]>("/api/doctors"),
         api<Patient[]>("/api/patients"),
         api<ReceptionistUser[]>("/api/admin/receptionists"),
+        api<PendingInvite[]>("/api/admin/invites"),
         api<AuditLog[]>(`/api/admin/audit?${qsAudit.toString()}`),
       ]);
       setDailyLogs(lRes);
@@ -165,6 +181,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       setDoctors(docRes);
       setPatients(pRes);
       setReceptionists(rRes);
+      setInvites(invRes);
       setAudit(auRes);
       setError("");
     } catch (err) {
@@ -176,7 +193,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
 
   useEffect(() => {
     loadAll();
-  }, [dlDate, dlFrom, dlTo, dlDoc, auActor, auFrom, auTo]);
+  }, [dlDate, dlFrom, dlTo, dlDoc, dlPat, auActor, auFrom, auTo]);
 
   async function handleSendReminders() {
     try {
@@ -195,6 +212,26 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       loadAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Could not load sample data.", "error");
+    }
+  }
+
+  async function handleResendInvite(iid: number) {
+    try {
+      const res = await api<{ email_sent?: boolean }>(`/api/admin/invites/${iid}/resend`, { method: "POST" });
+      notify(res.email_sent ? "Invitation reminder sent via Resend." : "Invitation refreshed.");
+      loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not resend invitation.", "error");
+    }
+  }
+
+  async function handleCancelInvite(iid: number) {
+    try {
+      await api(`/api/admin/invites/${iid}`, { method: "DELETE" });
+      notify("Pending invitation cancelled.");
+      loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not cancel invitation.", "error");
     }
   }
 
@@ -442,7 +479,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                 />
               )}
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <div className="space-y-1">
                 <Label htmlFor="dl-date">Single date</Label>
                 <Input id="dl-date" type="date" value={dlDate} onChange={(e) => { setDlFrom(""); setDlTo(""); setDlDate(e.target.value); }} />
@@ -458,6 +495,10 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               <div className="space-y-1">
                 <Label htmlFor="dl-doc">Filter doctor</Label>
                 <Input id="dl-doc" type="search" value={dlDoc} onChange={(e) => setDlDoc(e.target.value)} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="dl-pat">Filter patient</Label>
+                <Input id="dl-pat" type="search" value={dlPat} onChange={(e) => setDlPat(e.target.value)} />
               </div>
             </div>
           </CardHeader>
@@ -827,6 +868,29 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
             );
           })}
 
+          {invites.filter((inv) => inv.role === "Doctor").length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Pending doctor invitations</CardTitle>
+                <CardDescription>Invited doctors appear on the active roster after they click Accept.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {invites.filter((inv) => inv.role === "Doctor").map((inv) => (
+                  <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-bg-muted p-3">
+                    <div>
+                      <p className="font-medium">{inv.full_name} · {inv.specialization || "General"}</p>
+                      <p className="text-xs text-text-muted">{inv.email}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => handleResendInvite(inv.id)}>Resend invite</Button>
+                      <Button type="button" size="sm" variant="destructive" onClick={() => handleCancelInvite(inv.id)}>Cancel</Button>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader><CardTitle>Add doctor</CardTitle></CardHeader>
             <CardContent>
@@ -940,6 +1004,29 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               </Table>
             </CardContent>
           </Card>
+
+          {invites.filter((inv) => inv.role === "Receptionist").length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Pending receptionist invitations</CardTitle>
+                <CardDescription>Invited receptionists become active once they click Accept.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {invites.filter((inv) => inv.role === "Receptionist").map((inv) => (
+                  <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-bg-muted p-3">
+                    <div>
+                      <p className="font-medium">{inv.full_name}</p>
+                      <p className="text-xs text-text-muted">{inv.email}</p>
+                    </div>
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => handleResendInvite(inv.id)}>Resend invite</Button>
+                      <Button type="button" size="sm" variant="destructive" onClick={() => handleCancelInvite(inv.id)}>Cancel</Button>
+                    </div>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
 
           <Card>
             <CardHeader><CardTitle>Add receptionist</CardTitle></CardHeader>

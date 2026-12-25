@@ -523,7 +523,10 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
             </CardHeader>
             <CardContent className="space-y-3">
               {activeTok ? (
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-border bg-bg-muted p-4">
+                <div className="relative flex flex-wrap items-center justify-between gap-4 rounded-md border border-border bg-bg-muted p-4">
+                  {(activeTok.status === "In Checkup" || (activeTok.ahead_count ?? 99) === 0) && (
+                    <span className="motion-triage-ripple pointer-events-none absolute inset-0 rounded-md border-2 border-success" aria-hidden="true" />
+                  )}
                   <div>
                     <p className="font-mono text-lg font-bold tabular-num">
                       Token #{activeTok.token_number}

@@ -614,7 +614,7 @@ export function DoctorInvitePage({
               <BrandLogo />
             </div>
             <h1 className="text-2xl font-bold tracking-tight">
-              {action === "decline" ? "Decline doctor invitation" : "Accept doctor invitation"}
+              {action === "decline" ? "Decline staff invitation" : "Accept staff invitation"}
             </h1>
             <CardDescription>
               {action === "decline"

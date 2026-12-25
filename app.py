@@ -836,10 +836,10 @@ def send_reset_email(to_email, reset_url):
     resend_key = get_resend_key()
     if resend_key:
         payload = json.dumps({
-            "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
+            "from": os.environ.get("RESEND_FROM", "Anshinkan <onboarding@resend.dev>"),
             "to": [to_email],
-            "subject": "MediCore HMS — Password Reset",
-            "text": f"Reset your MediCore HMS password using this link (valid for 15 minutes):\n\n{reset_url}\n",
+            "subject": "Anshinkan — Password Reset",
+            "text": f"Reset your Anshinkan password using this link (valid for 15 minutes):\n\n{reset_url}\n",
         }).encode("utf-8")
         req = urllib.request.Request(
             "https://api.resend.com/emails",
@@ -857,10 +857,10 @@ def send_reset_email(to_email, reset_url):
         return False
     port = int(os.environ.get("SMTP_PORT", 587))
     msg = EmailMessage()
-    msg["Subject"] = "MediCore HMS — Password Reset"
+    msg["Subject"] = "Anshinkan — Password Reset"
     msg["From"] = os.environ.get("SMTP_FROM", user)
     msg["To"] = to_email
-    msg.set_content(f"Reset your MediCore HMS password using this link (valid for 15 minutes):\n\n{reset_url}\n")
+    msg.set_content(f"Reset your Anshinkan password using this link (valid for 15 minutes):\n\n{reset_url}\n")
     with smtplib.SMTP(host, port, timeout=10) as smtp:
         smtp.starttls()
         smtp.login(user, pwd)
@@ -1048,7 +1048,7 @@ def decide_application(uid):
     return jsonify({"status": decision, "email_sent": email_sent})
 
 
-def send_setup_link(cur, user_id, target_email, subject="MediCore HMS — Set Your Password"):
+def send_setup_link(cur, user_id, target_email, subject="Anshinkan — Set Your Password"):
     if not target_email or not get_resend_key():
         return False
     raw_token = secrets.token_urlsafe(32)
@@ -1158,7 +1158,7 @@ def doctor_invite_response():
 
         if action == "accept":
             cur.execute("UPDATE users SET status = 'Approved' WHERE id = %s", (inv["user_id"],))
-            log_audit(cur, inv["username"], f"Doctor {doc_name} ({doc_spec}) accepted invitation to join")
+            log_audit(cur, inv["username"], f"{inv['role'] if 'role' in inv else 'Staff'} {doc_name} accepted invitation to join")
             for adm in admins:
                 adm_email = adm.get("email") or (adm["username"] if "@" in (adm.get("username") or "") else None)
                 send_resend_email(
@@ -1175,7 +1175,7 @@ def doctor_invite_response():
         cur.execute("DELETE FROM users WHERE id = %s AND status = 'Invited'", (inv["user_id"],))
         if inv.get("doctor_id"):
             cur.execute("DELETE FROM doctors WHERE id = %s", (inv["doctor_id"],))
-        log_audit(cur, inv["username"], f"Doctor {doc_name} ({doc_spec}) declined invitation — removed")
+        log_audit(cur, inv["username"], f"{doc_name} declined invitation — removed")
         for adm in admins:
             adm_email = adm.get("email") or (adm["username"] if "@" in (adm.get("username") or "") else None)
             send_resend_email(
@@ -1186,6 +1186,79 @@ def doctor_invite_response():
     return jsonify({"status": "declined", "message": "You have declined the invitation. Your profile has been removed."})
 
 
+@app.route("/api/admin/invites", methods=["GET"])
+@login_required(roles=["Admin"])
+def list_pending_invites():
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT di.id, di.user_id, di.doctor_id, u.role, u.full_name, u.email,
+                   u.specialization, u.phone, di.expires_at::text AS expires_at
+            FROM doctor_invites di
+            JOIN users u ON u.id = di.user_id
+            WHERE u.status = 'Invited' AND di.used = FALSE
+            ORDER BY di.id DESC
+            """
+        )
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/admin/invites/<int:iid>/resend", methods=["POST"])
+@login_required(roles=["Admin"])
+def resend_staff_invite(iid):
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            """
+            SELECT di.id, di.user_id, di.doctor_id, u.role, u.full_name, u.email, u.username, u.specialization
+            FROM doctor_invites di
+            JOIN users u ON u.id = di.user_id
+            WHERE di.id = %s AND u.status = 'Invited'
+            """,
+            (iid,),
+        )
+        inv = cur.fetchone()
+        if not inv:
+            return jsonify({"error": "Pending invitation not found"}), 404
+        raw_invite = secrets.token_urlsafe(32)
+        inv_hash = hashlib.sha256(raw_invite.encode()).hexdigest()
+        cur.execute(
+            "UPDATE doctor_invites SET token_hash = %s, used = FALSE, expires_at = NOW() + INTERVAL '48 hours' WHERE id = %s",
+            (inv_hash, iid),
+        )
+        base_url = request.host_url.rstrip("/")
+        accept_url = f"{base_url}/doctor-invite?token={raw_invite}&action=accept"
+        decline_url = f"{base_url}/doctor-invite?token={raw_invite}&action=decline"
+        target_email = inv.get("email") or inv["username"]
+        sent = send_resend_email(
+            target_email,
+            f"Anshinkan — Reminder: {inv['role']} Invitation for {inv.get('full_name') or inv['username']}",
+            f"Hello {inv.get('full_name') or inv['username']},\n\n"
+            f"This is a reminder of your invitation to join Anshinkan as {inv['role']}.\n\n"
+            f"1) Accept to Join:\n{accept_url}\n\n"
+            f"2) Not Interested (Decline & Remove):\n{decline_url}\n\n— Anshinkan",
+        )
+    return jsonify({"email_sent": sent})
+
+
+@app.route("/api/admin/invites/<int:iid>", methods=["DELETE"])
+@login_required(roles=["Admin"])
+def cancel_staff_invite(iid):
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            "SELECT di.user_id, di.doctor_id, u.full_name, u.username FROM doctor_invites di JOIN users u ON u.id = di.user_id WHERE di.id = %s AND u.status = 'Invited'",
+            (iid,),
+        )
+        inv = cur.fetchone()
+        if not inv:
+            return jsonify({"error": "Pending invitation not found"}), 404
+        cur.execute("DELETE FROM users WHERE id = %s AND status = 'Invited'", (inv["user_id"],))
+        if inv.get("doctor_id"):
+            cur.execute("DELETE FROM doctors WHERE id = %s", (inv["doctor_id"],))
+        log_audit(cur, session["user"]["username"], f"Cancelled invitation for {inv.get('full_name') or inv['username']}")
+    return jsonify({"cancelled": iid})
+
+
 @app.route("/api/admin/receptionists", methods=["GET", "POST"])
 @login_required(roles=["Admin"])
 def list_receptionists():
@@ -1194,21 +1267,44 @@ def list_receptionists():
         email = d.get("email", "").strip().lower()
         name = d.get("name", "").strip()
         phone = d.get("phone", "").strip()
-        if not email or not name:
-            return jsonify({"error": "Name and email are required"}), 400
+        if not email or "@" not in email or not name:
+            return jsonify({"error": "Name and a valid email are required"}), 400
         temp_pwd = secrets.token_urlsafe(24)
         with db_cursor(commit=True) as (conn, cur):
             cur.execute("SELECT id FROM users WHERE LOWER(email) = LOWER(%s) OR username = %s", (email, email))
             if cur.fetchone():
                 return jsonify({"error": "An account with this email already exists"}), 409
             cur.execute(
-                "INSERT INTO users (username, email, password_hash, role, status, full_name, phone, needs_password_setup) VALUES (%s, %s, %s, 'Receptionist', 'Approved', %s, %s, TRUE) RETURNING id, username, full_name, phone, status",
+                "INSERT INTO users (username, email, password_hash, role, status, full_name, phone, needs_password_setup) VALUES (%s, %s, %s, 'Receptionist', 'Invited', %s, %s, TRUE) RETURNING id, username, full_name, phone, status",
                 (email, email, generate_password_hash(temp_pwd), name, phone),
             )
             row = cur.fetchone()
-            send_setup_link(cur, row["id"], email)
-            log_audit(cur, session["user"]["username"], f"Added Receptionist {name}")
-        return jsonify(row), 201
+            raw_token = secrets.token_urlsafe(32)
+            tok_hash = hashlib.sha256(raw_token.encode()).hexdigest()
+            cur.execute("INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '24 hours')", (row["id"], tok_hash))
+            raw_invite = secrets.token_urlsafe(32)
+            inv_hash = hashlib.sha256(raw_invite.encode()).hexdigest()
+            cur.execute(
+                "INSERT INTO doctor_invites (user_id, token_hash, expires_at) VALUES (%s, %s, NOW() + INTERVAL '48 hours')",
+                (row["id"], inv_hash),
+            )
+            base_url = request.host_url.rstrip("/")
+            setup_url = f"{base_url}/reset-password?token={raw_token}"
+            accept_url = f"{base_url}/doctor-invite?token={raw_invite}&action=accept"
+            decline_url = f"{base_url}/doctor-invite?token={raw_invite}&action=decline"
+            email_sent = send_resend_email(
+                email,
+                f"Anshinkan — Receptionist Invitation for {name}",
+                f"Hello {name},\n\n"
+                f"You have been invited by Admin to join Anshinkan as a Receptionist.\n\n"
+                f"Name: {name}\nPhone: {phone or 'N/A'}\nEmail / Username: {email}\n\n"
+                f"1) Accept to Join Anshinkan:\n{accept_url}\n\n"
+                f"2) Not Interested (Decline & Remove Profile):\n{decline_url}\n\n"
+                f"After accepting, set your password within 24 hours here:\n{setup_url}\n\n"
+                f"— Anshinkan",
+            )
+            log_audit(cur, session["user"]["username"], f"Invited Receptionist {name}")
+        return jsonify({**row, "email_sent": email_sent}), 201
 
     conn = get_db()
     cur = conn.cursor()
@@ -1867,6 +1963,7 @@ def get_daily_logs():
     from_date = request.args.get("from_date", "").strip()
     to_date = request.args.get("to_date", "").strip()
     doctor_q = request.args.get("doctor", "").strip()
+    patient_q = request.args.get("patient", "").strip()
     clauses = []
     params = []
     if from_date and to_date:
@@ -1880,6 +1977,9 @@ def get_daily_logs():
     if doctor_q:
         clauses.append("l.doctor_name ILIKE %s")
         params.append(f"%{doctor_q}%")
+    if patient_q:
+        clauses.append("l.patient_name ILIKE %s")
+        params.append(f"%{patient_q}%")
     where_sql = " AND ".join(clauses)
     with db_cursor() as (conn, cur):
         cur.execute(
@@ -2561,6 +2661,35 @@ def complete_and_call_next(aid):
     return jsonify({"completed": aid, "next": nxt})
 
 
+@app.route("/api/doctor/call-next", methods=["POST"])
+@login_required(roles=["Doctor"])
+def doctor_call_next():
+    did = session["user"].get("doctor_id")
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute(
+            "SELECT id FROM appointments WHERE doctor_id = %s AND status = 'In Checkup' LIMIT 1",
+            (did,),
+        )
+        if cur.fetchone():
+            return jsonify({"error": "A patient is already in checkup."}), 400
+        cur.execute(
+            """
+            SELECT a.id, p.name AS patient_name
+            FROM appointments a JOIN patients p ON a.patient_id = p.id
+            WHERE a.doctor_id = %s AND a.status = 'Assigned'
+            ORDER BY a.appointment_date ASC, a.token_number ASC NULLS LAST, a.id ASC
+            LIMIT 1
+            """,
+            (did,),
+        )
+        nxt = cur.fetchone()
+        if not nxt:
+            return jsonify({"error": "No waiting patients assigned to you."}), 404
+        cur.execute("UPDATE appointments SET status = 'In Checkup' WHERE id = %s", (nxt["id"],))
+        log_appointment_audit(cur, session["user"]["username"], f"Called next patient #{nxt['id']} ({nxt['patient_name']})", nxt["id"])
+    return jsonify({"called": nxt})
+
+
 @app.route("/api/doctor/appointments/<int:aid>/clinical", methods=["PATCH"])
 @login_required(roles=["Doctor"])
 def save_clinical_notes(aid):
@@ -2685,9 +2814,9 @@ def send_followup_reminders():
                         "https://api.resend.com/emails",
                         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                         json={
-                            "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
+                            "from": os.environ.get("RESEND_FROM", "Anshinkan <onboarding@resend.dev>"),
                             "to": [r["email"]],
-                            "subject": f"MediCore HMS — Follow-Up Reminder for {r['follow_up_date']}",
+                            "subject": f"Anshinkan — Follow-Up Reminder for {r['follow_up_date']}",
                             "html": f"<p>Hello {r['patient_name']},</p><p>Reminder: you have a follow-up with <strong>{r['doctor_name']}</strong> tomorrow (<strong>{r['follow_up_date']}</strong>).</p>{'<p><strong>Prescription:</strong> ' + r['prescription'] + '</p>' if r.get('prescription') else ''}",
                         },
                         timeout=5,

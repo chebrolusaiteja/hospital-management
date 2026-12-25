@@ -89,6 +89,16 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
     loadAll();
   }, []);
 
+  async function handleCallNext() {
+    try {
+      const res = await api<{ called?: { patient_name: string } }>("/api/doctor/call-next", { method: "POST" });
+      notify(res.called ? `Called ${res.called.patient_name} into checkup.` : "Called next patient.");
+      loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not call next patient.", "error");
+    }
+  }
+
   async function handleCompleteNext(aid: number) {
     try {
       const res = await api<{ next: { patient_name: string } | null }>(`/api/doctor/appointments/${aid}/complete-next`, {
@@ -260,7 +270,14 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
               </CardHeader>
               <CardContent className="space-y-3">
                 {!cur ? (
-                  <EmptyState title="No active checkup" description="Waiting patients appear here when called." />
+                  <div className="space-y-3">
+                    <EmptyState title="No active checkup" description="Waiting patients appear here when called." />
+                    {nxt && (
+                      <Button type="button" size="sm" onClick={handleCallNext}>
+                        Call Next Patient ({nxt.patient_name})
+                      </Button>
+                    )}
+                  </div>
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center gap-2">
