@@ -468,9 +468,29 @@ def run_c_engine(op, args):
     return json.loads(proc.stdout)
 
 
+def serve_spa():
+    dist_index = os.path.join(os.path.dirname(__file__), "frontend", "dist", "index.html")
+    if os.path.exists(dist_index):
+        with open(dist_index, "r", encoding="utf-8") as fh:
+            html = fh.read()
+        html = html.replace("{{ csrf_token|default('') }}", get_csrf_token())
+        return Response(html, mimetype="text/html")
+    return None
+
+
+@app.route("/assets/<path:filename>")
+def spa_assets(filename):
+    from flask import send_from_directory
+    assets_dir = os.path.join(os.path.dirname(__file__), "frontend", "dist", "assets")
+    return send_from_directory(assets_dir, filename)
+
+
 # ---------- Page Routes ----------
 @app.route("/")
 def index():
+    spa = serve_spa()
+    if spa:
+        return spa
     user = session.get("user")
     portal_url = ROLE_HOME.get(user.get("role"), "/login") if user else None
     return render_template("landing.html", user=user, portal_url=portal_url)
@@ -478,6 +498,9 @@ def index():
 
 @app.route("/login")
 def login_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     if session.get("user"):
         return redirect("/")
     role = request.args.get("role", "")
@@ -486,41 +509,65 @@ def login_page():
 
 @app.route("/register")
 def register_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return redirect("/") if session.get("user") else render_template("register.html")
 
 
 @app.route("/reset-password")
 def reset_password_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return render_template("reset_password.html", token=request.args.get("token", ""))
 
 
 @app.route("/privacy")
 def privacy_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return render_template("privacy.html")
 
 
 @app.route("/terms")
 def terms_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return render_template("terms.html")
 
 
 @app.route("/admin")
 def admin_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return portal_page("Admin", "admin.html")
 
 
 @app.route("/doctor")
 def doctor_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return portal_page("Doctor", "doctor.html")
 
 
 @app.route("/patient")
 def patient_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return portal_page("Patient", "patient.html")
 
 
 @app.route("/receptionist")
 def receptionist_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return portal_page("Receptionist", "receptionist.html")
 
 
@@ -2067,6 +2114,9 @@ def patient_family():
 
 @app.route("/queue-display")
 def queue_display_page():
+    spa = serve_spa()
+    if spa:
+        return spa
     return render_template("queue_display.html")
 
 

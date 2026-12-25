@@ -1,0 +1,460 @@
+import React, { useState } from "react";
+import { ArrowLeft, KeyRound, Lock, UserPlus } from "lucide-react";
+import { api, refreshCsrf } from "@/lib/api";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { Input, Label, Select } from "@/components/ui/input";
+import { Alert } from "@/components/ui/alert";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { Role, User } from "@/types/hms";
+
+export function LoginPage({
+  initialRole,
+  onSuccess,
+  onNavigate,
+}: {
+  initialRole?: string;
+  onSuccess: (user: User, redirect: string) => void;
+  onNavigate: (path: string) => void;
+}) {
+  const validRoles: Role[] = ["Patient", "Doctor", "Receptionist", "Admin"];
+  const [role, setRole] = useState<Role>(
+    validRoles.includes(initialRole as Role) ? (initialRole as Role) : "Patient"
+  );
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [fieldError, setFieldError] = useState("");
+  const [formError, setFormError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotMsg, setForgotMsg] = useState("");
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    if (!username.trim()) {
+      setFieldError("Enter your email or username.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await api<{ user: User; redirect: string }>("/api/login", {
+        method: "POST",
+        body: JSON.stringify({ username: username.trim(), password, expected_role: role }),
+      });
+      await refreshCsrf(res.redirect);
+      onSuccess(res.user, res.redirect);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not sign in. Check your credentials.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleForgot(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    setForgotMsg("");
+    setLoading(true);
+    try {
+      const res = await api<{ message: string }>("/api/forgot-password", {
+        method: "POST",
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      setForgotMsg(res.message);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not send reset email.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-md space-y-6">
+        <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("/")}>
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          Back to home
+        </Button>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2 text-accent">
+              <Lock className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="font-mono text-sm font-semibold">MediCore HMS</span>
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight">
+              {forgotMode ? "Reset your password" : "Sign in to your portal"}
+            </h1>
+            <CardDescription>
+              {forgotMode
+                ? "Enter the email linked to your account to receive a reset link."
+                : "Select your role and enter your credentials."}
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {formError && <Alert variant="error">{formError}</Alert>}
+            {forgotMsg && <Alert variant="success">{forgotMsg}</Alert>}
+
+            {!forgotMode ? (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <Label>Portal role</Label>
+                  <Tabs value={role} onValueChange={(v) => setRole(v as Role)}>
+                    <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+                      {validRoles.map((r) => (
+                        <TabsTrigger key={r} value={r}>
+                          {r}
+                        </TabsTrigger>
+                      ))}
+                    </TabsList>
+                  </Tabs>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="login-user">Email or username</Label>
+                  <Input
+                    id="login-user"
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (fieldError) setFieldError("");
+                    }}
+                    onBlur={() => {
+                      if (!username.trim()) setFieldError("Email or username is required.");
+                    }}
+                    required
+                  />
+                  {fieldError && <p className="text-xs text-danger">{fieldError}</p>}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="login-pass">Password</Label>
+                  <Input
+                    id="login-pass"
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <Button type="submit" className="w-full" disabled={loading}>
+                  {loading ? "Signing in..." : `Sign in as ${role}`}
+                </Button>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 text-sm">
+                  <Button type="button" variant="link" onClick={() => setForgotMode(true)}>
+                    Forgot password?
+                  </Button>
+                  <Button type="button" variant="link" onClick={() => onNavigate("/register")}>
+                    Create account
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleForgot} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="forgot-email">Account email</Label>
+                  <Input
+                    id="forgot-email"
+                    type="email"
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    required
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={loading}>
+                  {loading ? "Sending link..." : "Send reset link"}
+                </Button>
+                <Button type="button" variant="ghost" className="w-full" onClick={() => setForgotMode(false)}>
+                  Back to sign in
+                </Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const [role, setRole] = useState<"Patient" | "Doctor" | "Receptionist">("Patient");
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [age, setAge] = useState("25");
+  const [gender, setGender] = useState("Male");
+  const [disease, setDisease] = useState("");
+  const [spec, setSpec] = useState("");
+  const [licenseNo, setLicenseNo] = useState("");
+  const [expYears, setExpYears] = useState("0");
+  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setSuccess("");
+    setLoading(true);
+    try {
+      const res = await api<{ message: string }>("/api/register", {
+        method: "POST",
+        body: JSON.stringify({
+          role,
+          full_name: fullName.trim(),
+          phone: phone.trim(),
+          age,
+          gender,
+          disease: disease.trim() || "General Checkup",
+          specialization: spec.trim(),
+          license_no: licenseNo.trim(),
+          experience_years: expYears || 0,
+          email: email.trim(),
+          username: role === "Patient" ? email.trim() : username.trim(),
+          password,
+        }),
+      });
+      setSuccess(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not complete registration.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-lg space-y-6">
+        <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("/login")}>
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          Back to sign in
+        </Button>
+
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2 text-accent">
+              <UserPlus className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="font-mono text-sm font-semibold">MediCore HMS</span>
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight">Create an account</h1>
+            <CardDescription>
+              Patients get instant access. Doctors and Receptionists await Admin approval.
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {error && <Alert variant="error">{error}</Alert>}
+            {success && (
+              <Alert variant="success" title="Account submitted">
+                <div className="space-y-2">
+                  <p>{success}</p>
+                  <Button type="button" size="sm" onClick={() => onNavigate("/login")}>
+                    Go to sign in
+                  </Button>
+                </div>
+              </Alert>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-2">
+                <Label>Account type</Label>
+                <Tabs value={role} onValueChange={(v) => setRole(v as "Patient" | "Doctor" | "Receptionist")}>
+                  <TabsList className="grid w-full grid-cols-3">
+                    <TabsTrigger value="Patient">Patient</TabsTrigger>
+                    <TabsTrigger value="Doctor">Doctor</TabsTrigger>
+                    <TabsTrigger value="Receptionist">Receptionist</TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="reg-name">Full name</Label>
+                  <Input id="reg-name" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="reg-phone">Phone number</Label>
+                  <Input id="reg-phone" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+                </div>
+              </div>
+
+              {role === "Patient" && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-age">Age</Label>
+                    <Input id="reg-age" type="number" min={0} max={150} value={age} onChange={(e) => setAge(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-gender">Gender</Label>
+                    <Select id="reg-gender" value={gender} onChange={(e) => setGender(e.target.value)}>
+                      <option value="Male">Male</option>
+                      <option value="Female">Female</option>
+                      <option value="Other">Other</option>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="reg-disease">Primary health concern (optional)</Label>
+                    <Input id="reg-disease" value={disease} onChange={(e) => setDisease(e.target.value)} />
+                  </div>
+                </div>
+              )}
+
+              {role === "Doctor" && (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-spec">Specialization</Label>
+                    <Input id="reg-spec" value={spec} onChange={(e) => setSpec(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-lic">License number</Label>
+                    <Input id="reg-lic" value={licenseNo} onChange={(e) => setLicenseNo(e.target.value)} required />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reg-exp">Experience (years)</Label>
+                    <Input id="reg-exp" type="number" min={0} max={70} value={expYears} onChange={(e) => setExpYears(e.target.value)} />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="reg-email">Email address</Label>
+                <Input id="reg-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+              </div>
+
+              {role !== "Patient" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="reg-user">Username</Label>
+                  <Input id="reg-user" value={username} onChange={(e) => setUsername(e.target.value)} required />
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <Label htmlFor="reg-pass">Password</Label>
+                <Input id="reg-pass" type="password" minLength={4} value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </div>
+
+              <Button type="submit" className="w-full" disabled={loading}>
+                {loading
+                  ? "Submitting..."
+                  : role === "Patient"
+                  ? "Create patient account"
+                  : `Submit ${role} application`}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export function ResetPasswordPage({ token, onNavigate }: { token: string; onNavigate: (path: string) => void }) {
+  const [password, setPassword] = useState("");
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setMsg("");
+    setLoading(true);
+    try {
+      const res = await api<{ message: string }>("/api/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ token, password }),
+      });
+      setMsg(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update password.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-md space-y-6">
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2 text-accent">
+              <KeyRound className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+              <span className="font-mono text-sm font-semibold">MediCore HMS</span>
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight">Set a new password</h1>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {error && <Alert variant="error">{error}</Alert>}
+            {msg && (
+              <Alert variant="success">
+                <div className="space-y-2">
+                  <p>{msg}</p>
+                  <Button type="button" size="sm" onClick={() => onNavigate("/login")}>
+                    Sign in now
+                  </Button>
+                </div>
+              </Alert>
+            )}
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="reset-pwd">New password (min 4 characters)</Label>
+                <Input
+                  id="reset-pwd"
+                  type="password"
+                  minLength={4}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+              <Button type="submit" className="w-full" disabled={loading}>
+                {loading ? "Updating..." : "Save new password"}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export function LegalPage({ kind, onNavigate }: { kind: "privacy" | "terms"; onNavigate: (path: string) => void }) {
+  return (
+    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+      <div className="mx-auto max-w-3xl space-y-6">
+        <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("/")}>
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          Back to home
+        </Button>
+        <Card>
+          <CardHeader>
+            <h1 className="text-2xl font-bold">
+              {kind === "privacy" ? "Privacy Policy (Draft)" : "Terms of Service (Draft)"}
+            </h1>
+            <CardDescription>MediCore HMS — Hospital Management System</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm text-text-muted max-w-prose">
+            <p>
+              Patient registration records, appointments, vitals, prescriptions, and billing receipts are stored in PostgreSQL
+              solely for clinical coordination between patients, receptionists, doctors, and hospital administrators.
+            </p>
+            <p>
+              Transactional emails for appointment approvals, follow-up reminders, and password resets are delivered through Resend
+              when configured by the administrator.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

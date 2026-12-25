@@ -1,0 +1,127 @@
+@import "tailwindcss";
+
+:root {
+  --color-bg-default: #F0F9FF;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-muted: #E8F2F8;
+  --color-text-primary: #0C4A6E;
+  --color-text-muted: #475569;
+  --color-border: #BAE6FD;
+  --color-accent: #0284C7;
+  --color-on-accent: #FFFFFF;
+  --color-danger: #DC2626;
+  --color-on-danger: #FFFFFF;
+  --color-success: #16A34A;
+  --color-on-success: #FFFFFF;
+  --color-warning: #B45309;
+  --color-bg-warning: #FEF3C7;
+  --color-bg-danger: #FEE2E2;
+  --color-bg-success: #DCFCE7;
+  --font-heading: "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-body: "Fira Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.dark {
+  --color-bg-default: #09131C;
+  --color-bg-surface: #0F1D2B;
+  --color-bg-muted: #16283A;
+  --color-text-primary: #E2F1FA;
+  --color-text-muted: #94A3B8;
+  --color-border: #1E3A52;
+  --color-accent: #38BDF8;
+  --color-on-accent: #09131C;
+  --color-danger: #F87171;
+  --color-on-danger: #09131C;
+  --color-success: #4ADE80;
+  --color-on-success: #09131C;
+  --color-warning: #FBBF24;
+  --color-bg-warning: #422006;
+  --color-bg-danger: #450A0A;
+  --color-bg-success: #052E16;
+}
+
+@theme inline {
+  --color-bg-default: var(--color-bg-default);
+  --color-bg-surface: var(--color-bg-surface);
+  --color-bg-muted: var(--color-bg-muted);
+  --color-text-primary: var(--color-text-primary);
+  --color-text-muted: var(--color-text-muted);
+  --color-border: var(--color-border);
+  --color-accent: var(--color-accent);
+  --color-on-accent: var(--color-on-accent);
+  --color-danger: var(--color-danger);
+  --color-on-danger: var(--color-on-danger);
+  --color-success: var(--color-success);
+  --color-on-success: var(--color-on-success);
+  --color-warning: var(--color-warning);
+  --color-bg-warning: var(--color-bg-warning);
+  --color-bg-danger: var(--color-bg-danger);
+  --color-bg-success: var(--color-bg-success);
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-heading);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    font-size: 16px;
+    line-height: 1.5;
+    background-color: var(--color-bg-default);
+    color: var(--color-text-primary);
+  }
+
+  h1, h2, h3 {
+    font-family: var(--font-heading);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-press {
+  transition: transform 150ms ease-out, background-color 150ms ease-out, color 150ms ease-out, border-color 150ms ease-out;
+}
+.btn-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@keyframes enter-up {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.enter-panel {
+  animation: enter-up 220ms ease-out both;
+}
+
+.stagger-row {
+  animation: enter-up 200ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
