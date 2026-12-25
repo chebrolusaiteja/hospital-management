@@ -14,6 +14,7 @@ import {
   LoadingPanel,
   PortalShell,
   StatusBadge,
+  countLeaveDays,
   formatDateWithDay,
   type ToastMessage,
 } from "@/components/PortalShell";
@@ -866,7 +867,15 @@ export function ReceptionistPortal({
                 <div className="space-y-1">
                   <Label htmlFor="rlv-end">To (Date / Day / Year)</Label>
                   <Input id="rlv-end" type="date" value={lvEnd} onChange={(e) => setLvEnd(e.target.value)} required />
-                  {lvEnd && <p className="text-xs text-text-muted">{formatDateWithDay(lvEnd)}</p>}
+                  {lvEnd && (
+                    <p className="text-xs text-text-muted">
+                      {formatDateWithDay(lvEnd)}
+                      {(() => {
+                        const days = countLeaveDays(lvStart, lvEnd);
+                        return days ? ` · ${days} day${days > 1 ? "s" : ""}` : "";
+                      })()}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-1 sm:col-span-3">
                   <Label htmlFor="rlv-reason">Reason</Label>
