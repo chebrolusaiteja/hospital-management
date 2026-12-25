@@ -155,6 +155,18 @@ export interface InventoryItem {
   in_stock: boolean;
 }
 
+export interface ExternalRecord {
+  id: number;
+  hospital_name: string;
+  visit_date: string;
+  doctor_name: string;
+  record_type: string;
+  amount_paid: number;
+  notes: string;
+  file_name: string;
+  has_file: boolean;
+}
+
 export interface AuditLog {
   id: number;
   actor: string;

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Calendar, FileText, Pill, Printer, RefreshCw, Star, Tv, User as UserIcon } from "lucide-react";
+import { Calendar, FileText, FileUp, Pill, Printer, RefreshCw, Star, Tv, User as UserIcon } from "lucide-react";
 import { SyncCountdownRing } from "@/components/MotionPrimitives";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
   TruncatedText,
   type ToastMessage,
 } from "@/components/PortalShell";
-import type { Appointment, FamilyMember, InventoryItem, Patient, User } from "@/types/hms";
+import type { Appointment, ExternalRecord, FamilyMember, InventoryItem, Patient, User } from "@/types/hms";
 
 interface QueueDisplayData {
   appointments: Array<{
@@ -45,6 +45,15 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
   const [queueData, setQueueData] = useState<QueueDisplayData | null>(null);
   const [syncCycle, setSyncCycle] = useState(0);
   const [catalog, setCatalog] = useState<InventoryItem[]>([]);
+  const [extRecords, setExtRecords] = useState<ExternalRecord[]>([]);
+  const [extHosp, setExtHosp] = useState("");
+  const [extDate, setExtDate] = useState(new Date().toISOString().slice(0, 10));
+  const [extDoc, setExtDoc] = useState("");
+  const [extType, setExtType] = useState("Receipt");
+  const [extAmount, setExtAmount] = useState("");
+  const [extNotes, setExtNotes] = useState("");
+  const [extFileName, setExtFileName] = useState("");
+  const [extFileData, setExtFileData] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -90,14 +99,16 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
 
   async function loadAll() {
     try {
-      const [meRes, catRes, qRes] = await Promise.all([
+      const [meRes, catRes, qRes, extRes] = await Promise.all([
         api<PatientMeResponse>("/api/patient/me"),
         api<InventoryItem[]>("/api/patient/pharmacy"),
         api<QueueDisplayData>("/api/queue-display"),
+        api<ExternalRecord[]>("/api/patient/external-records"),
       ]);
       setData(meRes);
       setCatalog(catRes);
       setQueueData(qRes);
+      setExtRecords(extRes);
       setSyncCycle((c) => c + 1);
       if (meRes.patient) {
         setName(meRes.patient.name || "");
@@ -283,6 +294,7 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
       navItems={[
         { id: "appointments", label: "My Appointments", icon: <Calendar className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "tv", label: "Waiting Hall TV", icon: <Tv className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
+        { id: "records", label: "External Records", icon: <FileUp className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "pharmacy", label: "Lab & Pharmacy", icon: <Pill className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "profile", label: "Profile & Family", icon: <UserIcon className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
       ]}
@@ -768,6 +780,169 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
                   </Table>
                 </div>
               ))}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {!loading && data && tab === "records" && (
+        <div className="space-y-6 enter-panel">
+          <Card>
+            <CardHeader>
+              <CardTitle>Add past hospital receipt or medical record</CardTitle>
+              <CardDescription>
+                Store receipts, prescriptions, lab reports, or discharge summaries from recently visited hospitals.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  try {
+                    await api("/api/patient/external-records", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        hospital_name: extHosp,
+                        visit_date: extDate,
+                        doctor_name: extDoc,
+                        record_type: extType,
+                        amount_paid: extAmount || 0,
+                        notes: extNotes,
+                        file_name: extFileName,
+                        file_data: extFileData,
+                      }),
+                    });
+                    setExtHosp("");
+                    setExtDoc("");
+                    setExtAmount("");
+                    setExtNotes("");
+                    setExtFileName("");
+                    setExtFileData("");
+                    notify("External hospital record saved.");
+                    loadAll();
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : "Could not save record.", "error");
+                  }
+                }}
+                className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                <div className="space-y-1.5">
+                  <Label htmlFor="ext-hosp">Hospital name</Label>
+                  <Input id="ext-hosp" value={extHosp} onChange={(e) => setExtHosp(e.target.value)} required />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ext-date">Visit date</Label>
+                  <Input id="ext-date" type="date" value={extDate} onChange={(e) => setExtDate(e.target.value)} required />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ext-type">Record type</Label>
+                  <Select id="ext-type" value={extType} onChange={(e) => setExtType(e.target.value)}>
+                    <option value="Receipt">Receipt</option>
+                    <option value="Prescription">Prescription</option>
+                    <option value="Lab Report">Lab Report</option>
+                    <option value="Discharge Summary">Discharge Summary</option>
+                  </Select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ext-doc">Doctor name (optional)</Label>
+                  <Input id="ext-doc" value={extDoc} onChange={(e) => setExtDoc(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ext-amt">Amount paid (INR, optional)</Label>
+                  <Input id="ext-amt" type="number" step="0.01" min={0} value={extAmount} onChange={(e) => setExtAmount(e.target.value)} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ext-file">Attach PDF / Image (optional, max 2 MB)</Label>
+                  <Input
+                    id="ext-file"
+                    type="file"
+                    accept=".pdf,image/*"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      if (f.size > 2 * 1024 * 1024) {
+                        notify("File must be under 2 MB.", "error");
+                        return;
+                      }
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        setExtFileName(f.name);
+                        setExtFileData(String(reader.result || ""));
+                      };
+                      reader.readAsDataURL(f);
+                    }}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2 lg:col-span-3">
+                  <Label htmlFor="ext-notes">Diagnosis / details</Label>
+                  <Input id="ext-notes" value={extNotes} onChange={(e) => setExtNotes(e.target.value)} />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <Button type="submit">Save hospital record</Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Saved external hospital records</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {extRecords.length === 0 ? (
+                <EmptyState title="No external records saved" description="Add receipts or reports from other hospitals above." />
+              ) : (
+                extRecords.map((r) => (
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-bg-muted p-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold">{r.hospital_name}</span>
+                        <Badge>{r.record_type}</Badge>
+                        <span className="text-xs text-text-muted tabular-num">{r.visit_date}</span>
+                      </div>
+                      <p className="text-sm text-text-muted">
+                        {r.doctor_name ? `Dr. ${r.doctor_name} · ` : ""}
+                        {r.notes || "No notes"}
+                        {r.amount_paid > 0 ? ` · Paid ₹${Number(r.amount_paid).toFixed(2)}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {r.has_file && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={async () => {
+                            try {
+                              const f = await api<{ file_name: string; file_data: string }>(`/api/patient/external-records/${r.id}/file`);
+                              const a = document.createElement("a");
+                              a.href = f.file_data;
+                              a.download = f.file_name || "record";
+                              a.click();
+                            } catch (err) {
+                              notify(err instanceof Error ? err.message : "Could not open file.", "error");
+                            }
+                          }}
+                        >
+                          Download ({r.file_name || "File"})
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        onClick={async () => {
+                          await api(`/api/patient/external-records/${r.id}`, { method: "DELETE" });
+                          notify("External record removed.");
+                          loadAll();
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                ))
+              )}
             </CardContent>
           </Card>
         </div>

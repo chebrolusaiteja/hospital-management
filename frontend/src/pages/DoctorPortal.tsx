@@ -17,13 +17,14 @@ import {
   formatDateWithDay,
   type ToastMessage,
 } from "@/components/PortalShell";
-import type { Appointment, Doctor, IcuStatus, InventoryItem, LeaveRequest, QueueResult, User } from "@/types/hms";
+import type { Appointment, Doctor, ExternalRecord, IcuStatus, InventoryItem, LeaveRequest, QueueResult, User } from "@/types/hms";
 
 interface DoctorMeResponse {
   doctor: Doctor;
   appointments: Appointment[];
   current_appt: Appointment | null;
   next_waiting: Appointment | null;
+  external_records?: ExternalRecord[];
 }
 
 export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -310,6 +311,35 @@ export function DoctorPortal({ user, onLogout }: { user: User; onLogout: () => v
                         </div>
                       ) : null;
                     })()}
+                    {data.external_records && data.external_records.length > 0 && (
+                      <div className="rounded-md border border-border bg-bg-muted p-2.5 text-xs space-y-1">
+                        <p className="font-semibold">Recent External Hospital Records:</p>
+                        {data.external_records.map((er) => (
+                          <div key={er.id} className="flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              {er.hospital_name} ({er.visit_date}) · {er.record_type}
+                              {er.notes ? ` — ${er.notes}` : ""}
+                            </span>
+                            {er.has_file && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={async () => {
+                                  const f = await api<{ file_name: string; file_data: string }>(`/api/patient/external-records/${er.id}/file`);
+                                  const a = document.createElement("a");
+                                  a.href = f.file_data;
+                                  a.download = f.file_name || "record";
+                                  a.click();
+                                }}
+                              >
+                                Download
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-2 pt-2">
                       <Button type="button" size="sm" variant="success" onClick={() => handleCompleteNext(cur.id)}>
                         <ClipboardCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />

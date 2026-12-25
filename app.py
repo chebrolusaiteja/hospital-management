@@ -404,6 +404,20 @@ def init_db():
             blood_group VARCHAR(16),
             allergies TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS external_records (
+            id SERIAL PRIMARY KEY,
+            patient_id INT REFERENCES patients(id) ON DELETE CASCADE,
+            hospital_name VARCHAR(160) NOT NULL,
+            visit_date DATE NOT NULL DEFAULT CURRENT_DATE,
+            doctor_name VARCHAR(120) DEFAULT '',
+            record_type VARCHAR(48) DEFAULT 'Receipt',
+            amount_paid NUMERIC(10,2) DEFAULT 0.00,
+            notes TEXT DEFAULT '',
+            file_name VARCHAR(200) DEFAULT '',
+            file_data TEXT DEFAULT '',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS family_member_id INT REFERENCES family_members(id) ON DELETE SET NULL;
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS lab_status VARCHAR(32) DEFAULT 'None';
         ALTER TABLE appointments ADD COLUMN IF NOT EXISTS pharmacy_status VARCHAR(32) DEFAULT 'None';
@@ -2643,7 +2657,29 @@ def doctor_me():
     conn.close()
     current_appt = next((a for a in appts if a["status"] == "In Checkup"), None) or next((a for a in appts if a["status"] == "Assigned"), None)
     next_waiting = next((a for a in appts if a["status"] == "Assigned" and (not current_appt or a["id"] != current_appt["id"])), None)
-    return jsonify({"doctor": doc, "appointments": appts, "current_appt": current_appt, "next_waiting": next_waiting})
+    ext_records = []
+    if current_appt:
+        with db_cursor() as (_c2, cur2):
+            cur2.execute(
+                """
+                SELECT id, hospital_name, visit_date::text AS visit_date, doctor_name,
+                       record_type, amount_paid::float AS amount_paid, notes,
+                       file_name, (LENGTH(COALESCE(file_data, '')) > 0) AS has_file
+                FROM external_records
+                WHERE patient_id = %s
+                ORDER BY visit_date DESC, id DESC
+                LIMIT 5
+                """,
+                (current_appt["patient_id"],),
+            )
+            ext_records = cur2.fetchall()
+    return jsonify({
+        "doctor": doc,
+        "appointments": appts,
+        "current_appt": current_appt,
+        "next_waiting": next_waiting,
+        "external_records": ext_records,
+    })
 
 
 @app.route("/api/doctor/appointments/<int:aid>/complete-next", methods=["POST"])
@@ -2940,6 +2976,82 @@ def patient_family():
         cur.execute("SELECT * FROM family_members WHERE user_id = %s ORDER BY id ASC", (uid,))
         rows = cur.fetchall()
     return jsonify(rows)
+
+
+@app.route("/api/patient/external-records", methods=["GET", "POST"])
+@login_required(roles=["Patient"])
+def patient_external_records():
+    pid = session["user"].get("patient_id")
+    if request.method == "POST":
+        d = request.get_json(force=True)
+        hospital_name = (d.get("hospital_name") or "").strip()
+        if not hospital_name:
+            return jsonify({"error": "Hospital name is required"}), 400
+        visit_date = (d.get("visit_date") or "").strip() or datetime.utcnow().strftime("%Y-%m-%d")
+        doctor_name = (d.get("doctor_name") or "").strip()
+        record_type = (d.get("record_type") or "Receipt").strip()
+        amount_paid = parse_fee(d.get("amount_paid"), 0.0)
+        notes = (d.get("notes") or "").strip()
+        file_name = (d.get("file_name") or "").strip()[:200]
+        file_data = d.get("file_data") or ""
+        if len(file_data) > 3_000_000:
+            return jsonify({"error": "Uploaded file is too large (max ~2 MB)"}), 400
+        with db_cursor(commit=True) as (conn, cur):
+            cur.execute(
+                """
+                INSERT INTO external_records (
+                    patient_id, hospital_name, visit_date, doctor_name,
+                    record_type, amount_paid, notes, file_name, file_data
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING id, hospital_name, visit_date::text AS visit_date, doctor_name,
+                          record_type, amount_paid::float AS amount_paid, notes,
+                          file_name, (LENGTH(COALESCE(file_data, '')) > 0) AS has_file
+                """,
+                (pid, hospital_name, visit_date, doctor_name, record_type, amount_paid, notes, file_name, file_data),
+            )
+            row = cur.fetchone()
+        return jsonify(row), 201
+
+    with db_cursor() as (conn, cur):
+        cur.execute(
+            """
+            SELECT id, hospital_name, visit_date::text AS visit_date, doctor_name,
+                   record_type, amount_paid::float AS amount_paid, notes,
+                   file_name, (LENGTH(COALESCE(file_data, '')) > 0) AS has_file
+            FROM external_records
+            WHERE patient_id = %s
+            ORDER BY visit_date DESC, id DESC
+            """,
+            (pid,),
+        )
+        rows = cur.fetchall()
+    return jsonify(rows)
+
+
+@app.route("/api/patient/external-records/<int:rid>", methods=["DELETE"])
+@login_required(roles=["Patient"])
+def delete_external_record(rid):
+    pid = session["user"].get("patient_id")
+    with db_cursor(commit=True) as (conn, cur):
+        cur.execute("DELETE FROM external_records WHERE id = %s AND patient_id = %s RETURNING id", (rid, pid))
+        if not cur.fetchone():
+            return jsonify({"error": "Record not found"}), 404
+    return jsonify({"deleted": rid})
+
+
+@app.route("/api/patient/external-records/<int:rid>/file", methods=["GET"])
+@login_required(roles=["Patient", "Doctor"])
+def get_external_record_file(rid):
+    user = session["user"]
+    with db_cursor() as (conn, cur):
+        if user["role"] == "Patient":
+            cur.execute("SELECT file_name, file_data FROM external_records WHERE id = %s AND patient_id = %s", (rid, user.get("patient_id")))
+        else:
+            cur.execute("SELECT file_name, file_data FROM external_records WHERE id = %s", (rid,))
+        row = cur.fetchone()
+    if not row or not row.get("file_data"):
+        return jsonify({"error": "File not found"}), 404
+    return jsonify({"file_name": row["file_name"], "file_data": row["file_data"]})
 
 
 @app.route("/queue-display")
