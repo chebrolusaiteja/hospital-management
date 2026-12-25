@@ -481,20 +481,12 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               <CardTitle>Daily completed treatment log</CardTitle>
               <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="outline" size="sm" asChild>
-                  <a href="/api/admin/export/patients">
-                    <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                    Patients CSV
-                  </a>
-                </Button>
-                <Button type="button" variant="outline" size="sm" asChild>
                   <a href="/api/admin/export/appointments">
                     <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                     Appointments CSV
                   </a>
                 </Button>
-                <Button type="button" size="sm" onClick={handleSendReminders}>Send reminders</Button>
                 <Button type="button" variant="outline" size="sm" onClick={handleEmailDailySummary}>Email Daily Summary</Button>
-                <Button type="button" variant="outline" size="sm" onClick={handleSeedDemo}>Load Sample Data (12+)</Button>
               </div>
               {dailyLogs.length > 0 && (
                 <RadialGauge
@@ -946,14 +938,23 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
               <CardTitle>Patients &amp; checkup history</CardTitle>
               <CardDescription>Arrival date, attending doctor, doctor timings, and checkup status.</CardDescription>
             </div>
-            <div className="space-y-1 sm:w-64">
-              <Label htmlFor="adm-pat-search">Search patient</Label>
-              <Input
-                id="adm-pat-search"
-                type="search"
-                value={patSearch}
-                onChange={(e) => setPatSearch(e.target.value)}
-              />
+            <div className="flex flex-wrap items-end gap-2">
+              <Button type="button" variant="outline" size="sm" asChild>
+                <a href="/api/admin/export/patients">
+                  <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  Patients CSV
+                </a>
+              </Button>
+              <Button type="button" size="sm" onClick={handleSendReminders}>Send reminders</Button>
+              <div className="space-y-1 sm:w-64">
+                <Label htmlFor="adm-pat-search">Search patient</Label>
+                <Input
+                  id="adm-pat-search"
+                  type="search"
+                  value={patSearch}
+                  onChange={(e) => setPatSearch(e.target.value)}
+                />
+              </div>
             </div>
           </CardHeader>
           <CardContent>
@@ -1112,12 +1113,15 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
           <CardHeader className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Audit log</CardTitle>
-              <Button type="button" variant="outline" size="sm" asChild>
-                <a href={`/api/admin/audit/export?actor=${encodeURIComponent(auActor)}&from_date=${auFrom}&to_date=${auTo}`}>
-                  <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  Export audit CSV
-                </a>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={handleSeedDemo}>Load Sample Data (12+)</Button>
+                <Button type="button" variant="outline" size="sm" asChild>
+                  <a href={`/api/admin/audit/export?actor=${encodeURIComponent(auActor)}&from_date=${auFrom}&to_date=${auTo}`}>
+                    <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                    Export audit CSV
+                  </a>
+                </Button>
+              </div>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-1"><Label htmlFor="au-actor">Filter user</Label><Input id="au-actor" type="search" value={auActor} onChange={(e) => setAuActor(e.target.value)} /></div>
