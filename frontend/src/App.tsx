@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { api, refreshCsrf } from "@/lib/api";
 import { LoadingPanel, PermissionDeniedState } from "@/components/PortalShell";
 import { PreLandingIntro, shouldShowPreLandingIntro } from "@/components/BrandLogo";
@@ -7,11 +7,54 @@ import { LandingPage } from "@/pages/LandingPage";
 import { DoctorInvitePage, LegalPage, LoginPage, RegisterPage, ResetPasswordPage } from "@/pages/AuthPages";
 import type { Role, User } from "@/types/hms";
 
-const QueueDisplayPage = lazy(() => import("@/pages/QueueDisplayPage").then((m) => ({ default: m.QueueDisplayPage })));
-const PatientPortal = lazy(() => import("@/pages/PatientPortal").then((m) => ({ default: m.PatientPortal })));
-const DoctorPortal = lazy(() => import("@/pages/DoctorPortal").then((m) => ({ default: m.DoctorPortal })));
-const ReceptionistPortal = lazy(() => import("@/pages/ReceptionistPortal").then((m) => ({ default: m.ReceptionistPortal })));
-const AdminPortal = lazy(() => import("@/pages/AdminPortal").then((m) => ({ default: m.AdminPortal })));
+function lazyWithRetry<T extends Record<string, unknown>>(
+  importer: () => Promise<T>,
+  pick: (m: T) => React.ComponentType<any>,
+) {
+  return lazy(async () => {
+    try {
+      const mod = await importer();
+      sessionStorage.removeItem("anshinkan_chunk_retry");
+      return { default: pick(mod) };
+    } catch (err) {
+      if (!sessionStorage.getItem("anshinkan_chunk_retry")) {
+        sessionStorage.setItem("anshinkan_chunk_retry", "1");
+        window.location.reload();
+        return new Promise<never>(() => {});
+      }
+      throw err;
+    }
+  });
+}
+
+class PortalErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-bg-default p-6 flex items-center justify-center">
+          <div className="max-w-md space-y-3 text-center">
+            <p className="text-base font-semibold text-text-primary">A new version was deployed.</p>
+            <p className="text-sm text-text-muted">Please reload to load the latest portal.</p>
+            <Button type="button" onClick={() => { sessionStorage.removeItem("anshinkan_chunk_retry"); window.location.reload(); }}>
+              Reload Page
+            </Button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const QueueDisplayPage = lazyWithRetry(() => import("@/pages/QueueDisplayPage"), (m) => m.QueueDisplayPage);
+const PatientPortal = lazyWithRetry(() => import("@/pages/PatientPortal"), (m) => m.PatientPortal);
+const DoctorPortal = lazyWithRetry(() => import("@/pages/DoctorPortal"), (m) => m.DoctorPortal);
+const ReceptionistPortal = lazyWithRetry(() => import("@/pages/ReceptionistPortal"), (m) => m.ReceptionistPortal);
+const AdminPortal = lazyWithRetry(() => import("@/pages/AdminPortal"), (m) => m.AdminPortal);
 
 export function App() {
   const [path, setPath] = useState(window.location.pathname + window.location.search);
@@ -139,14 +182,16 @@ export function App() {
       );
     }
     return (
-      <Suspense fallback={<div className="min-h-screen bg-bg-default p-6"><div className="mx-auto max-w-4xl"><LoadingPanel /></div></div>}>
-        {requiredRole === "Patient" && <PatientPortal user={user} onLogout={handleLogout} />}
-        {requiredRole === "Doctor" && <DoctorPortal user={user} onLogout={handleLogout} />}
-        {requiredRole === "Receptionist" && (
-          <ReceptionistPortal user={user} onLogout={handleLogout} onNavigate={navigate} />
-        )}
-        {requiredRole === "Admin" && <AdminPortal user={user} onLogout={handleLogout} />}
-      </Suspense>
+      <PortalErrorBoundary>
+        <Suspense fallback={<div className="min-h-screen bg-bg-default p-6"><div className="mx-auto max-w-4xl"><LoadingPanel /></div></div>}>
+          {requiredRole === "Patient" && <PatientPortal user={user} onLogout={handleLogout} />}
+          {requiredRole === "Doctor" && <DoctorPortal user={user} onLogout={handleLogout} />}
+          {requiredRole === "Receptionist" && (
+            <ReceptionistPortal user={user} onLogout={handleLogout} onNavigate={navigate} />
+          )}
+          {requiredRole === "Admin" && <AdminPortal user={user} onLogout={handleLogout} />}
+        </Suspense>
+      </PortalErrorBoundary>
     );
   }
 

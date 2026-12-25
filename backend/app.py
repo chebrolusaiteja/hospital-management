@@ -699,7 +699,11 @@ def serve_spa():
         with open(dist_index, "r", encoding="utf-8") as fh:
             html = fh.read()
         html = html.replace("{{ csrf_token|default('') }}", get_csrf_token())
-        return Response(html, mimetype="text/html")
+        return Response(
+            html,
+            mimetype="text/html",
+            headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
+        )
     return None
 
 
