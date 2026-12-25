@@ -132,14 +132,19 @@ export function PatientPortal({ user, onLogout }: { user: User; onLogout: () => 
 
   useEffect(() => {
     loadAll();
+    const es = new EventSource("/api/queue-stream");
+    es.onmessage = () => {
+      if (document.visibilityState === "visible") loadAll();
+    };
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") loadAll();
-    }, 10000);
+    }, 30000);
     const onVis = () => {
       if (document.visibilityState === "visible") loadAll();
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      es.close();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVis);
     };

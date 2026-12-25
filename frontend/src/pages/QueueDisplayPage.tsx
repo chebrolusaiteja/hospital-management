@@ -41,14 +41,19 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
 
   useEffect(() => {
     load();
+    const es = new EventSource("/api/queue-stream");
+    es.onmessage = () => {
+      if (document.visibilityState === "visible") load();
+    };
     const t = setInterval(() => {
       if (document.visibilityState === "visible") load();
-    }, 10000);
+    }, 30000);
     const onVis = () => {
       if (document.visibilityState === "visible") load();
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      es.close();
       clearInterval(t);
       document.removeEventListener("visibilitychange", onVis);
     };

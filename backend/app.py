@@ -34,6 +34,38 @@ ROLE_HOME = {"Admin": "/admin", "Doctor": "/doctor", "Patient": "/patient", "Rec
 _RATE_BUCKETS = defaultdict(list)
 _DB_POOL = None
 _DB_POOL_LOCK = threading.Lock()
+_CACHE = {}
+_CACHE_LOCK = threading.Lock()
+_QUEUE_VERSION = 0
+_QUEUE_COND = threading.Condition()
+
+
+def cache_get(key, ttl=30):
+    now = time.time()
+    with _CACHE_LOCK:
+        entry = _CACHE.get(key)
+        if entry and now - entry[0] < ttl:
+            return entry[1]
+    return None
+
+
+def cache_set(key, val):
+    with _CACHE_LOCK:
+        _CACHE[key] = (time.time(), val)
+
+
+def cache_invalidate(*prefixes):
+    with _CACHE_LOCK:
+        for k in list(_CACHE.keys()):
+            if any(k.startswith(p) for p in prefixes):
+                _CACHE.pop(k, None)
+
+
+def notify_queue_change():
+    global _QUEUE_VERSION
+    with _QUEUE_COND:
+        _QUEUE_VERSION += 1
+        _QUEUE_COND.notify_all()
 
 
 class _PooledConn:
@@ -1031,6 +1063,8 @@ def list_applications():
     rows = cur.fetchall()
     cur.close()
     conn.close()
+    if not q_raw:
+        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -1370,6 +1404,8 @@ def list_receptionists():
     rows = cur.fetchall()
     cur.close()
     conn.close()
+    if not q_raw:
+        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -1446,6 +1482,8 @@ def list_beds():
     rows = cur.fetchall()
     cur.close()
     conn.close()
+    if not q_raw:
+        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -2287,7 +2325,12 @@ def patients():
         conn.close()
         return jsonify(row), 201
 
-    q = f"%{request.args.get('q', '').strip()}%"
+    q_raw = request.args.get('q', '').strip()
+    if not q_raw:
+        cached = cache_get("doctors:all", ttl=30)
+        if cached is not None:
+            return jsonify(cached)
+    q = f"%{q_raw}%"
     limit = min(int(request.args.get("limit", 200)), 500)
     offset = max(int(request.args.get("offset", 0)), 0)
     cur.execute("""
@@ -2299,6 +2342,8 @@ def patients():
     rows = cur.fetchall()
     cur.close()
     conn.close()
+    if not q_raw:
+        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -2343,6 +2388,8 @@ def patient_history(pid):
     rows = cur.fetchall()
     cur.close()
     conn.close()
+    if not q_raw:
+        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -2351,7 +2398,12 @@ def patient_history(pid):
 def doctors():
     conn = get_db()
     cur = conn.cursor()
-    q = f"%{request.args.get('q', '').strip()}%"
+    q_raw = request.args.get('q', '').strip()
+    if not q_raw:
+        cached = cache_get("doctors:all", ttl=30)
+        if cached is not None:
+            return jsonify(cached)
+    q = f"%{q_raw}%"
     cur.execute("""
         SELECT d.*, u.id AS user_id, COALESCE(u.is_active, TRUE) AS is_active,
                (lv.id IS NOT NULL) AS on_leave,
@@ -2376,6 +2428,8 @@ def doctors():
     rows = cur.fetchall()
     cur.close()
     conn.close()
+    if not q_raw:
+        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -2460,7 +2514,12 @@ def appointments():
         conn.close()
         return jsonify(row), 201
 
-    q = f"%{request.args.get('q', '').strip()}%"
+    q_raw = request.args.get('q', '').strip()
+    if not q_raw:
+        cached = cache_get("doctors:all", ttl=30)
+        if cached is not None:
+            return jsonify(cached)
+    q = f"%{q_raw}%"
     today_only = request.args.get("today") == "true"
     limit = min(int(request.args.get("limit", 200)), 500)
     offset = max(int(request.args.get("offset", 0)), 0)
@@ -2490,6 +2549,8 @@ def appointments():
     rows = cur.fetchall()
     cur.close()
     conn.close()
+    if not q_raw:
+        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -2540,6 +2601,7 @@ def route_appointment(aid):
             aid,
             routed_by=session["user"]["username"],
         )
+    notify_queue_change()
         try:
             cur.execute(
                 """
@@ -2752,6 +2814,7 @@ def complete_and_call_next(aid):
             aid,
         )
         record_daily_treatment_log(cur, aid)
+    notify_queue_change()
     return jsonify({"completed": aid, "next": nxt})
 
 
@@ -2781,6 +2844,7 @@ def doctor_call_next():
             return jsonify({"error": "No waiting patients assigned to you."}), 404
         cur.execute("UPDATE appointments SET status = 'In Checkup' WHERE id = %s", (nxt["id"],))
         log_appointment_audit(cur, session["user"]["username"], f"Called next patient #{nxt['id']} ({nxt['patient_name']})", nxt["id"])
+    notify_queue_change()
     return jsonify({"called": nxt})
 
 
@@ -3082,6 +3146,19 @@ def queue_display_page():
     if spa:
         return spa
     return render_template("queue_display.html")
+
+
+@app.route("/api/queue-stream")
+def queue_stream():
+    def generate():
+        last_v = -1
+        while True:
+            with _QUEUE_COND:
+                if _QUEUE_VERSION == last_v:
+                    _QUEUE_COND.wait(timeout=15)
+                last_v = _QUEUE_VERSION
+            yield f"data: {json.dumps({'v': last_v})}\n\n"
+    return Response(generate(), mimetype="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.route("/api/queue-display")
