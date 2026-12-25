@@ -159,6 +159,17 @@ export interface AuditLog {
   id: number;
   actor: string;
   action: string;
+  patient_name?: string | null;
+  patient_age?: number | null;
+  patient_gender?: string | null;
+  patient_phone?: string | null;
+  visit_date?: string | null;
+  disease?: string | null;
+  routed_by?: string | null;
+  doctor_name?: string | null;
+  doctor_specialization?: string | null;
+  token_number?: number | null;
+  ward_bed?: string | null;
   created_at: string;
 }
 

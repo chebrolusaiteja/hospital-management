@@ -185,6 +185,16 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
     }
   }
 
+  async function handleSeedDemo() {
+    try {
+      const res = await api<{ message: string }>("/api/admin/seed-demo", { method: "POST" });
+      notify(res.message);
+      loadAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Could not load sample data.", "error");
+    }
+  }
+
   async function handleDecideApp(uid: number, decision: "Approved" | "Rejected") {
     try {
       await api(`/api/admin/applications/${uid}/decision`, {
@@ -409,6 +419,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                   </a>
                 </Button>
                 <Button type="button" size="sm" onClick={handleSendReminders}>Send reminders</Button>
+                <Button type="button" variant="outline" size="sm" onClick={handleSeedDemo}>Load Sample Data (12+)</Button>
               </div>
               {dailyLogs.length > 0 && (
                 <RadialGauge
@@ -942,14 +953,49 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
           <CardContent>
             <Table>
               <TableHeader>
-                <TableRow><TableHead>User</TableHead><TableHead>Action</TableHead><TableHead>Timestamp</TableHead></TableRow>
+                <TableRow>
+                  <TableHead>Patient</TableHead>
+                  <TableHead>Visit Date</TableHead>
+                  <TableHead>Disease / Admitted For</TableHead>
+                  <TableHead>Routed By</TableHead>
+                  <TableHead>Doctor Seen</TableHead>
+                  <TableHead>Action &amp; Time</TableHead>
+                </TableRow>
               </TableHeader>
               <TableBody>
                 {audit.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell className="font-medium">{a.actor}</TableCell>
-                    <TableCell><TruncatedText text={a.action} /></TableCell>
-                    <TableCell className="tabular-num">{a.created_at}</TableCell>
+                    <TableCell>
+                      {a.patient_name ? (
+                        <div>
+                          <p className="font-medium">
+                            {a.patient_name} {a.token_number ? <Badge className="tabular-num">#{a.token_number}</Badge> : null}
+                          </p>
+                          <p className="text-xs text-text-muted">
+                            {a.patient_age ?? "—"} yrs, {a.patient_gender || "—"} {a.patient_phone ? `· ${a.patient_phone}` : ""}
+                          </p>
+                        </div>
+                      ) : (
+                        <span className="font-medium">{a.actor}</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="tabular-num text-sm">{a.visit_date || a.created_at.slice(0, 10)}</TableCell>
+                    <TableCell><TruncatedText text={a.disease || "—"} /></TableCell>
+                    <TableCell>{a.routed_by || "—"}</TableCell>
+                    <TableCell>
+                      {a.doctor_name ? (
+                        <div>
+                          <p className="font-medium">{a.doctor_name}</p>
+                          {a.doctor_specialization && <p className="text-xs text-text-muted">{a.doctor_specialization}</p>}
+                        </div>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <p className="text-sm"><TruncatedText text={a.action} /></p>
+                      <p className="text-xs text-text-muted tabular-num">{a.actor} · {a.created_at.slice(0, 19)}</p>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>

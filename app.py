@@ -143,8 +143,84 @@ def handle_bad_input(err):
     return jsonify({"error": f"Invalid input: {err}"}), 400
 
 
-def log_audit(cur, actor, action):
-    cur.execute("INSERT INTO audit_logs (actor, action) VALUES (%s, %s)", (actor, action))
+def log_audit(
+    cur,
+    actor,
+    action,
+    patient_name=None,
+    patient_age=None,
+    patient_gender=None,
+    patient_phone=None,
+    visit_date=None,
+    disease=None,
+    routed_by=None,
+    doctor_name=None,
+    doctor_specialization=None,
+    token_number=None,
+    ward_bed=None,
+):
+    cur.execute(
+        """
+        INSERT INTO audit_logs (
+            actor, action, patient_name, patient_age, patient_gender, patient_phone,
+            visit_date, disease, routed_by, doctor_name, doctor_specialization,
+            token_number, ward_bed
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            actor,
+            action,
+            patient_name,
+            patient_age,
+            patient_gender,
+            patient_phone,
+            visit_date,
+            disease,
+            routed_by,
+            doctor_name,
+            doctor_specialization,
+            token_number,
+            ward_bed,
+        ),
+    )
+
+
+def log_appointment_audit(cur, actor, action, appointment_id, routed_by=None, ward_bed=None):
+    cur.execute(
+        """
+        SELECT a.appointment_date::text AS visit_date, a.token_number, a.diagnosis, a.notes,
+               p.name AS patient_name, p.age AS patient_age, p.gender AS patient_gender,
+               p.phone AS patient_phone, p.disease,
+               COALESCE(d.name, 'Unassigned') AS doctor_name,
+               COALESCE(d.specialization, '') AS doctor_specialization
+        FROM appointments a
+        JOIN patients p ON a.patient_id = p.id
+        LEFT JOIN doctors d ON a.doctor_id = d.id
+        WHERE a.id = %s
+        """,
+        (appointment_id,),
+    )
+    info = cur.fetchone()
+    if not info:
+        log_audit(cur, actor, action)
+        return
+    disease_val = info.get("diagnosis") or info.get("disease") or info.get("notes") or ""
+    log_audit(
+        cur,
+        actor,
+        action,
+        patient_name=info["patient_name"],
+        patient_age=info["patient_age"],
+        patient_gender=info["patient_gender"],
+        patient_phone=info["patient_phone"],
+        visit_date=info["visit_date"],
+        disease=disease_val,
+        routed_by=routed_by,
+        doctor_name=info["doctor_name"],
+        doctor_specialization=info["doctor_specialization"],
+        token_number=info["token_number"],
+        ward_bed=ward_bed,
+    )
 
 
 def record_daily_treatment_log(cur, appointment_id):
@@ -322,6 +398,17 @@ def init_db():
             action TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         );
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS patient_name VARCHAR(120);
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS patient_age INT;
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS patient_gender VARCHAR(16);
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS patient_phone VARCHAR(32);
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS visit_date VARCHAR(20);
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS disease TEXT;
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS routed_by VARCHAR(64);
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS doctor_name VARCHAR(120);
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS doctor_specialization VARCHAR(120);
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS token_number INT;
+        ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS ward_bed VARCHAR(32);
         CREATE TABLE IF NOT EXISTS daily_treatment_logs (
             id SERIAL PRIMARY KEY,
             appointment_id INT UNIQUE,
@@ -1059,7 +1146,7 @@ def request_icu_shift(aid):
         row = cur.fetchone()
         if not row:
             return jsonify({"error": "Appointment not found"}), 404
-        log_audit(cur, session["user"]["username"], f"Requested ICU shift for appointment #{aid}: {reason}")
+        log_appointment_audit(cur, session["user"]["username"], f"Requested ICU shift for appointment #{aid}: {reason}", aid)
     return jsonify(row)
 
 
@@ -1177,7 +1264,18 @@ def get_audit_logs():
         params.append(to_date)
     where_sql = " AND ".join(clauses)
     with db_cursor() as (conn, cur):
-        cur.execute(f"SELECT id, actor, action, created_at::text FROM audit_logs WHERE {where_sql} ORDER BY id DESC LIMIT 50", tuple(params))
+        cur.execute(
+            f"""
+            SELECT id, actor, action, patient_name, patient_age, patient_gender, patient_phone,
+                   visit_date, disease, routed_by, doctor_name, doctor_specialization,
+                   token_number, ward_bed, created_at::text
+            FROM audit_logs
+            WHERE {where_sql}
+            ORDER BY id DESC
+            LIMIT 100
+            """,
+            tuple(params),
+        )
         rows = cur.fetchall()
     return jsonify(rows)
 
@@ -1201,7 +1299,18 @@ def export_audit_logs():
         params.append(to_date)
     where_sql = " AND ".join(clauses)
     with db_cursor() as (conn, cur):
-        cur.execute(f"SELECT id, actor, action, created_at::text AS timestamp FROM audit_logs WHERE {where_sql} ORDER BY id DESC LIMIT 1000", tuple(params))
+        cur.execute(
+            f"""
+            SELECT id, actor, action, patient_name, patient_age, patient_gender, patient_phone,
+                   visit_date, disease, routed_by, doctor_name, doctor_specialization,
+                   token_number, ward_bed, created_at::text AS timestamp
+            FROM audit_logs
+            WHERE {where_sql}
+            ORDER BY id DESC
+            LIMIT 1000
+            """,
+            tuple(params),
+        )
         rows = cur.fetchall()
     buf = io.StringIO()
     if rows:
@@ -1209,6 +1318,213 @@ def export_audit_logs():
         writer.writeheader()
         writer.writerows(rows)
     return Response(buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=audit-logs.csv"})
+
+
+@app.route("/api/admin/seed-demo", methods=["POST"])
+@login_required(roles=["Admin"])
+def admin_seed_demo():
+    today_str = datetime.utcnow().strftime("%Y-%m-%d")
+    yesterday_str = (datetime.utcnow() - timedelta(days=1)).strftime("%Y-%m-%d")
+    tomorrow_str = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%d")
+    demo_pwd = generate_password_hash("demo1234")
+
+    demo_doctors = [
+        ("Dr. Sankar", "Cardiology", "9848011101", 14, True, "Morning (09:00-14:00)", "Mon-Sat", 25, True),
+        ("Dr. Suthar", "Cardiology", "9848011102", 9, True, "Afternoon (14:00-19:00)", "Mon-Sat", 25, True),
+        ("Dr. Amritha", "Cardiology", "9848011103", 6, False, "Morning (09:00-14:00)", "Mon-Fri", 20, False),
+        ("Dr. Madhav", "Dermatology", "9848011104", 11, True, "Morning (09:00-14:00)", "Mon-Sat", 25, True),
+        ("Dr. Sreekhar", "Dermatology", "9848011105", 7, True, "Afternoon (14:00-19:00)", "Tue-Sun", 25, True),
+        ("Dr. Kavya", "Dentistry", "9848011106", 8, True, "Morning (09:00-14:00)", "Mon-Sat", 20, True),
+        ("Dr. Arjun", "Dentistry", "9848011107", 5, True, "Afternoon (14:00-19:00)", "Mon-Sat", 20, True),
+        ("Dr. Vikram", "Neurology", "9848011108", 15, True, "Morning (09:00-14:00)", "Mon-Fri", 18, True),
+        ("Dr. Meera", "Neurology", "9848011109", 10, True, "Night (19:00-23:00)", "Mon-Sat", 18, True),
+        ("Dr. Priya", "General Medicine", "9848011110", 12, True, "Morning (09:00-14:00)", "Mon-Sat", 30, True),
+        ("Dr. Karthik", "General Medicine", "9848011111", 6, True, "Afternoon (14:00-19:00)", "Mon-Sat", 30, True),
+        ("Dr. Nisha", "General Medicine", "9848011112", 4, False, "Night (19:00-23:00)", "Wed-Sun", 25, False),
+    ]
+
+    demo_patients = [
+        ("Aarav Rao", 34, "Male", "Chest tightness & palpitations", "9000112201", "O+", "Penicillin"),
+        ("Meera Nair", 29, "Female", "Persistent skin rash", "9000112202", "A+", "Sulfa drugs"),
+        ("Vikram Patel", 52, "Male", "Hypertension follow-up", "9000112203", "B+", ""),
+        ("Ananya Sharma", 24, "Female", "Acute migraine", "9000112204", "AB+", ""),
+        ("Rohan Das", 45, "Male", "Severe toothache & swelling", "9000112205", "O-", "Ibuprofen"),
+        ("Lakshmi Devi", 63, "Female", "Shortness of breath", "9000112206", "A-", "Aspirin"),
+        ("Kiran Verma", 38, "Male", "Seasonal viral fever", "9000112207", "B-", ""),
+        ("Sneha Reddy", 31, "Female", "Allergic dermatitis", "9000112208", "O+", "Latex"),
+        ("Suresh Menon", 58, "Male", "Post-angioplasty review", "9000112209", "A+", ""),
+        ("Divya Krishnan", 27, "Female", "Root canal evaluation", "9000112210", "B+", ""),
+        ("Pranav Joshi", 41, "Male", "Vertigo & numbness", "9000112211", "AB-", ""),
+        ("Harika Gupta", 19, "Female", "High fever & cough", "9000112212", "O+", ""),
+    ]
+
+    demo_beds = [
+        ("ICU", "ICU-01"), ("ICU", "ICU-02"), ("ICU", "ICU-03"), ("ICU", "ICU-04"),
+        ("General", "GEN-01"), ("General", "GEN-02"), ("General", "GEN-03"), ("General", "GEN-04"), ("General", "GEN-05"),
+        ("Emergency", "EMR-01"), ("Emergency", "EMR-02"), ("Emergency", "EMR-03"),
+    ]
+
+    demo_meds = [
+        ("Amoxicillin 500mg", "Tablet", "Bacterial respiratory and dental infections", 95.00, 140, "strip of 10"),
+        ("Azithromycin 500mg", "Tablet", "Throat, sinus, and chest bacterial infections", 118.00, 90, "strip of 5"),
+        ("Metformin 500mg", "Tablet", "Type 2 diabetes blood sugar control", 42.00, 220, "strip of 15"),
+        ("Atorvastatin 10mg", "Tablet", "Cholesterol management and heart protection", 78.00, 160, "strip of 15"),
+        ("Ceftriaxone 1g", "Injection", "Broad-spectrum IV antibiotic for severe infections", 145.00, 45, "vial"),
+        ("Ondansetron 4mg", "Injection", "Acute nausea and vomiting relief", 38.00, 80, "ampoule"),
+        ("Ambroxol Cough Syrup", "Syrup", "Productive cough and mucus clearance", 85.00, 75, "100ml bottle"),
+        ("ORS Electrolyte Powder", "Powder", "Oral rehydration for dehydration and fever", 22.00, 300, "sachet"),
+        ("Complete Blood Count (CBC)", "Lab Test", "Red/white blood cell and platelet panel", 350.00, 999, "test"),
+        ("Lipid Profile Panel", "Lab Test", "Cholesterol and triglyceride cardiac screening", 650.00, 999, "test"),
+    ]
+
+    with db_cursor(commit=True) as (conn, cur):
+        doc_ids = {}
+        for name, spec, phone, exp, avail, slot, days, cap, active in demo_doctors:
+            cur.execute("SELECT id FROM doctors WHERE name = %s", (name,))
+            existing_doc = cur.fetchone()
+            if existing_doc:
+                doc_ids[name] = existing_doc["id"]
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO doctors (name, specialization, phone, experience_years, available, shift_slot, shift_days, daily_capacity)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id
+                    """,
+                    (name, spec, phone, exp, avail, slot, days, cap),
+                )
+                did = cur.fetchone()["id"]
+                doc_ids[name] = did
+                uname = name.lower().replace("dr. ", "dr_").replace(" ", "_")
+                cur.execute(
+                    """
+                    INSERT INTO users (username, email, password_hash, role, status, full_name, specialization, phone, experience_years, doctor_id, is_active)
+                    VALUES (%s, %s, %s, 'Doctor', 'Approved', %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (username) DO NOTHING
+                    """,
+                    (uname, f"{uname}@anshinkan.local", demo_pwd, name, spec, phone, exp, did, active),
+                )
+
+        for rname, runame, rphone, ractive in [
+            ("Priya Nair", "rec_priya", "9848022201", True),
+            ("Karthik Rao", "rec_karthik", "9848022202", True),
+            ("Neha Kapoor", "rec_neha", "9848022203", False),
+        ]:
+            cur.execute(
+                """
+                INSERT INTO users (username, email, password_hash, role, status, full_name, phone, is_active)
+                VALUES (%s, %s, %s, 'Receptionist', 'Approved', %s, %s, %s)
+                ON CONFLICT (username) DO NOTHING
+                """,
+                (runame, f"{runame}@anshinkan.local", demo_pwd, rname, rphone, ractive),
+            )
+
+        pat_ids = {}
+        for pname, age, gender, disease, phone, bg, allergy in demo_patients:
+            cur.execute("SELECT id FROM patients WHERE name = %s", (pname,))
+            existing_pat = cur.fetchone()
+            if existing_pat:
+                pat_ids[pname] = existing_pat["id"]
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO patients (name, age, gender, disease, phone, blood_group, allergies)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
+                    """,
+                    (pname, age, gender, disease, phone, bg, allergy),
+                )
+                pid = cur.fetchone()["id"]
+                pat_ids[pname] = pid
+
+        for ward, bnum in demo_beds:
+            cur.execute(
+                "INSERT INTO beds (ward, bed_number, status) VALUES (%s, %s, 'Available') ON CONFLICT (bed_number) DO NOTHING",
+                (ward, bnum),
+            )
+        # Set realistic occupied/cleaning states on a few demo beds
+        cur.execute("UPDATE beds SET status = 'Occupied', patient_id = %s WHERE bed_number = 'ICU-01' AND patient_id IS NULL", (pat_ids["Lakshmi Devi"],))
+        cur.execute("UPDATE beds SET status = 'Cleaning' WHERE bed_number = 'ICU-02' AND status = 'Available'")
+        cur.execute("UPDATE beds SET status = 'Occupied', patient_id = %s WHERE bed_number = 'GEN-01' AND patient_id IS NULL", (pat_ids["Suresh Menon"],))
+        cur.execute("UPDATE beds SET status = 'Occupied', patient_id = %s WHERE bed_number = 'EMR-01' AND patient_id IS NULL", (pat_ids["Aarav Rao"],))
+
+        for m in demo_meds:
+            cur.execute("SELECT id FROM inventory_items WHERE name = %s", (m[0],))
+            if not cur.fetchone():
+                cur.execute(
+                    "INSERT INTO inventory_items (name, category, purpose, price_inr, quantity, unit) VALUES (%s, %s, %s, %s, %s, %s)",
+                    m,
+                )
+
+        cur.execute("SELECT COUNT(*) AS cnt FROM appointments")
+        if cur.fetchone()["cnt"] < 12:
+            sample_appts = [
+                ("Aarav Rao", "Dr. Sankar", today_str, "In Checkup", 101, "BP 138/88 · HR 96", "Mild sinus tachycardia", "Metoprolol 25mg OD", "ECG + Troponin", "Normal sinus rhythm", 80.00, False, "Serious", "rec_priya"),
+                ("Meera Nair", "Dr. Madhav", today_str, "Assigned", 102, "Temp 98.6F", "", "", "", "", 50.00, False, "Normal", "rec_priya"),
+                ("Vikram Patel", "Dr. Sankar", today_str, "Assigned", 103, "BP 142/90", "", "", "", "", 50.00, False, "Normal", "rec_karthik"),
+                ("Ananya Sharma", "Dr. Vikram", today_str, "Assigned", 104, "", "", "", "", "", 60.00, False, "Normal", "rec_priya"),
+                ("Rohan Das", "Dr. Kavya", today_str, "Pending Routing", None, "", "", "", "", "", 50.00, False, "Normal", None),
+                ("Lakshmi Devi", "Dr. Sankar", today_str, "In Checkup", 105, "SpO2 94% · BP 150/92", "Acute dyspnea", "Furosemide 40mg", "Chest X-Ray", "Mild congestion", 120.00, False, "Serious", "rec_karthik"),
+                ("Kiran Verma", "Dr. Priya", yesterday_str, "Completed", 91, "Temp 101.4F", "Viral pyrexia", "Paracetamol 500mg SOS", "CBC", "WBC 6,800 (Normal)", 50.00, True, "Normal", "rec_priya"),
+                ("Sneha Reddy", "Dr. Sreekhar", yesterday_str, "Completed", 92, "BP 118/76", "Contact dermatitis", "Cetirizine 10mg HS", "", "", 50.00, True, "Normal", "rec_priya"),
+                ("Suresh Menon", "Dr. Suthar", yesterday_str, "Completed", 93, "BP 126/80", "Stable post-angioplasty", "Atorvastatin 10mg HS", "Lipid Profile", "LDL 88 mg/dL", 110.00, True, "Normal", "rec_karthik"),
+                ("Divya Krishnan", "Dr. Arjun", yesterday_str, "Completed", 94, "BP 114/72", "Dental caries #36", "Amoxicillin 500mg TID", "", "", 75.00, True, "Normal", "rec_priya"),
+                ("Pranav Joshi", "Dr. Meera", yesterday_str, "Completed", 95, "BP 122/78", "Benign positional vertigo", "Betahistine 16mg BD", "", "", 85.00, False, "Normal", "rec_karthik"),
+                ("Harika Gupta", "Dr. Karthik", yesterday_str, "Completed", 96, "Temp 100.8F", "Acute upper respiratory infection", "Azithromycin 500mg OD", "CBC", "Mild neutrophilia", 65.00, True, "Normal", "rec_priya"),
+            ]
+            for pname, dname, adate, st, tok, vit, diag, rx, ltest, lres, fee, paid, prio, rby in sample_appts:
+                cur.execute(
+                    """
+                    INSERT INTO appointments (
+                        patient_id, doctor_id, appointment_date, status, token_number,
+                        vitals, diagnosis, prescription, lab_test, lab_result,
+                        fee, paid, priority, receipt_no, paid_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CASE WHEN %s THEN NOW() ELSE NULL END)
+                    RETURNING id
+                    """,
+                    (
+                        pat_ids[pname], doc_ids[dname], adate, st, tok,
+                        vit, diag, rx, ltest, lres, fee, paid, prio,
+                        f"RCP-{adate.replace('-', '')}-{tok or 99}" if paid else None,
+                        paid,
+                    ),
+                )
+                aid = cur.fetchone()["id"]
+                if st == "Completed":
+                    record_daily_treatment_log(cur, aid)
+                if rby:
+                    log_appointment_audit(cur, rby, f"Routed & scheduled appointment #{aid} ({st})", aid, routed_by=rby)
+
+        cur.execute("SELECT COUNT(*) AS cnt FROM emergency_queue")
+        if cur.fetchone()["cnt"] == 0:
+            for prio, ename in [(1, "Lakshmi Devi"), (2, "Aarav Rao"), (4, "Pranav Joshi"), (6, "Harika Gupta")]:
+                cur.execute("INSERT INTO emergency_queue (priority, name) VALUES (%s, %s)", (prio, ename))
+
+        cur.execute("SELECT COUNT(*) AS cnt FROM opd_queue")
+        if cur.fetchone()["cnt"] == 0:
+            for tok, oname in [(101, "Kiran Verma"), (102, "Sneha Reddy"), (103, "Rohan Das"), (104, "Ananya Sharma")]:
+                cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (tok, oname))
+
+        cur.execute("SELECT COUNT(*) AS cnt FROM leave_requests")
+        if cur.fetchone()["cnt"] == 0:
+            cur.execute("SELECT id, doctor_id, full_name, specialization FROM users WHERE role = 'Doctor' LIMIT 3")
+            for idx, du in enumerate(cur.fetchall()):
+                cur.execute(
+                    """
+                    INSERT INTO leave_requests (user_id, doctor_id, role, staff_name, specialization, start_date, end_date, reason, status)
+                    VALUES (%s, %s, 'Doctor', %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        du["id"],
+                        du["doctor_id"],
+                        du["full_name"],
+                        du["specialization"] or "General",
+                        tomorrow_str,
+                        tomorrow_str,
+                        ["Medical conference", "Family function", "Personal leave"][idx % 3],
+                        "Pending" if idx < 2 else "Approved",
+                    ),
+                )
+
+    return jsonify({"message": "Loaded 12+ synthetic records across all portals and detailed audit logs."})
 
 
 @app.route("/api/admin/inventory", methods=["GET", "POST"])
@@ -1842,19 +2158,48 @@ def route_appointment(aid):
             (doc_id, token_num, aid),
         )
         row = cur.fetchone()
-        log_audit(cur, session["user"]["username"], f"Approved & routed appointment #{aid} (Token #{token_num}) to doctor #{doc_id}")
+        log_appointment_audit(
+            cur,
+            session["user"]["username"],
+            f"Approved & routed appointment #{aid} (Token #{token_num})",
+            aid,
+            routed_by=session["user"]["username"],
+        )
         try:
-            cur.execute("SELECT u.email, d.name AS doc_name FROM appointments a LEFT JOIN users u ON u.patient_id = a.patient_id LEFT JOIN doctors d ON d.id = %s WHERE a.id = %s", (doc_id, aid))
+            cur.execute(
+                """
+                SELECT u.email, p.name AS patient_name, p.age AS patient_age, p.gender AS patient_gender,
+                       p.phone AS patient_phone, p.disease, a.notes,
+                       d.name AS doc_name, COALESCE(d.specialization, '') AS doc_spec
+                FROM appointments a
+                JOIN patients p ON p.id = a.patient_id
+                LEFT JOIN users u ON u.patient_id = a.patient_id
+                LEFT JOIN doctors d ON d.id = %s
+                WHERE a.id = %s
+                """,
+                (doc_id, aid),
+            )
             info = cur.fetchone()
             if info and info.get("email") and get_resend_key():
+                disease_text = info.get("disease") or info.get("notes") or "General Checkup"
                 requests.post(
                     "https://api.resend.com/emails",
                     headers={"Authorization": f"Bearer {get_resend_key()}", "Content-Type": "application/json"},
                     json={
-                        "from": os.environ.get("RESEND_FROM", "MediCore HMS <onboarding@resend.dev>"),
+                        "from": os.environ.get("RESEND_FROM", "Anshinkan <onboarding@resend.dev>"),
                         "to": [info["email"]],
-                        "subject": f"MediCore HMS — {'Doctor Updated' if existing.get('token_number') else 'Appointment Approved'} (Token #{token_num})",
-                        "html": f"<p>Your appointment on <strong>{existing['appointment_date']}</strong> is confirmed.</p><p><strong>Token Number:</strong> #{token_num}<br/><strong>Assigned Doctor:</strong> {info['doc_name']}</p>",
+                        "subject": f"Anshinkan — {'Doctor Updated' if existing.get('token_number') else 'Appointment Approved'} (Token #{token_num})",
+                        "html": (
+                            f"<p>Hello <strong>{info['patient_name']}</strong>,</p>"
+                            f"<p>Your appointment on <strong>{existing['appointment_date']}</strong> has been approved.</p>"
+                            f"<p>"
+                            f"<strong>Approved Token Number:</strong> #{token_num}<br/>"
+                            f"<strong>Patient Details:</strong> {info['patient_name']} ({info['patient_age']} yrs, {info['patient_gender']}, {info.get('patient_phone') or 'N/A'})<br/>"
+                            f"<strong>Disease / Symptoms:</strong> {disease_text}<br/>"
+                            f"<strong>Assigned Doctor:</strong> {info['doc_name']} ({info['doc_spec']})"
+                            f"</p>"
+                            f"<p>— Anshinkan</p>"
+                        ),
                     },
                     timeout=5,
                 )
@@ -2003,7 +2348,12 @@ def complete_and_call_next(aid):
                 cur.execute("DELETE FROM opd_queue")
                 for item in res["result"]:
                     cur.execute("INSERT INTO opd_queue (token, name) VALUES (%s, %s)", (item["token"], item["name"]))
-        log_audit(cur, session["user"]["username"], f"Completed appointment #{aid}" + (f" and called #{nxt['id']} ({nxt['patient_name']})" if nxt else ""))
+        log_appointment_audit(
+            cur,
+            session["user"]["username"],
+            f"Completed appointment #{aid}" + (f" and called #{nxt['id']} ({nxt['patient_name']})" if nxt else ""),
+            aid,
+        )
         record_daily_treatment_log(cur, aid)
     return jsonify({"completed": aid, "next": nxt})
 
