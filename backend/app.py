@@ -783,36 +783,36 @@ def terms_page():
     return render_template("terms.html")
 
 
-@app.route("/admin")
-def admin_page():
+def _guarded_portal_spa(expected_role, fallback_template):
+    user = session.get("user")
+    if not user:
+        return redirect(f"/login?role={expected_role}")
+    if user.get("role") != expected_role:
+        return redirect(ROLE_HOME.get(user.get("role"), "/login"))
     spa = serve_spa()
     if spa:
         return spa
-    return portal_page("Admin", "admin.html")
+    return portal_page(expected_role, fallback_template)
+
+
+@app.route("/admin")
+def admin_page():
+    return _guarded_portal_spa("Admin", "admin.html")
 
 
 @app.route("/doctor")
 def doctor_page():
-    spa = serve_spa()
-    if spa:
-        return spa
-    return portal_page("Doctor", "doctor.html")
+    return _guarded_portal_spa("Doctor", "doctor.html")
 
 
 @app.route("/patient")
 def patient_page():
-    spa = serve_spa()
-    if spa:
-        return spa
-    return portal_page("Patient", "patient.html")
+    return _guarded_portal_spa("Patient", "patient.html")
 
 
 @app.route("/receptionist")
 def receptionist_page():
-    spa = serve_spa()
-    if spa:
-        return spa
-    return portal_page("Receptionist", "receptionist.html")
+    return _guarded_portal_spa("Receptionist", "receptionist.html")
 
 
 # ---------- Auth & Registration ----------

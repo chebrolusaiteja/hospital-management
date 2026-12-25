@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { api, refreshCsrf } from "@/lib/api";
-import { LoadingPanel, PermissionDeniedState } from "@/components/PortalShell";
+import { LoadingPanel } from "@/components/PortalShell";
 import { PreLandingIntro, shouldShowPreLandingIntro } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import { LandingPage } from "@/pages/LandingPage";
@@ -156,27 +156,25 @@ export function App() {
   };
 
   const requiredRole = roleRouteMap[pathname];
-  if (requiredRole) {
+  useEffect(() => {
+    if (checkingAuth || !requiredRole) return;
     if (!user) {
-      return (
-        <LoginPage
-          initialRole={requiredRole}
-          onSuccess={(u, redir) => {
-            setUser(u);
-            navigate(redir);
-          }}
-          onNavigate={navigate}
-        />
-      );
+      const target = `/login?role=${requiredRole}`;
+      window.history.replaceState({}, "", target);
+      setPath(target);
+    } else if (user.role !== requiredRole) {
+      const target = `/${user.role.toLowerCase()}`;
+      window.history.replaceState({}, "", target);
+      setPath(target);
     }
-    if (user.role !== requiredRole) {
+  }, [checkingAuth, requiredRole, user]);
+
+  if (requiredRole) {
+    if (!user || user.role !== requiredRole) {
       return (
         <div className="min-h-screen bg-bg-default p-6">
-          <div className="mx-auto max-w-lg space-y-4">
-            <PermissionDeniedState role={requiredRole} />
-            <Button type="button" onClick={() => navigate(`/${user.role.toLowerCase()}`)}>
-              Go to {user.role} Portal
-            </Button>
+          <div className="mx-auto max-w-4xl">
+            <LoadingPanel />
           </div>
         </div>
       );
