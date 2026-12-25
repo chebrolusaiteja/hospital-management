@@ -33,16 +33,18 @@ export function BrandMark({ className = "h-9 w-9" }: { className?: string }) {
 export function BrandLogo({
   subtitle,
   align = "start",
+  showLine = true,
 }: {
   subtitle?: string;
   align?: "start" | "center";
+  showLine?: boolean;
 }) {
   return (
     <div className={`flex flex-col ${align === "center" ? "items-center" : "items-start"}`}>
       <span className="text-base font-medium uppercase tracking-[0.2em] text-text-primary">
         ANSHINKAN
       </span>
-      <div className="mt-1 h-0.5 w-10 bg-text-primary" aria-hidden="true" />
+      {showLine && <div className="mt-1 h-0.5 w-10 bg-text-primary" aria-hidden="true" />}
       {subtitle && (
         <span className="mt-1 text-xs text-text-muted">{subtitle}</span>
       )}

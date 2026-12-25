@@ -7,7 +7,7 @@ import {
   ShieldAlert,
   Sun,
 } from "lucide-react";
-import { BrandMark } from "@/components/BrandLogo";
+import { BrandLogo } from "@/components/BrandLogo";
 import { CheckDrawIcon, OrbitalLoader, SignalMeter } from "@/components/MotionPrimitives";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -79,16 +79,12 @@ export function PortalShell({
       <div className="min-h-screen bg-bg-default text-text-primary pb-20 lg:pb-0">
         <header className="sticky top-0 z-30 border-b border-border bg-bg-surface">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center text-text-primary">
-                <BrandMark className="h-9 w-9" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="truncate text-lg sm:text-xl font-bold tracking-tight">{title}</h1>
-                <p className="truncate text-xs text-text-muted">
-                  {user.full_name || user.username} · {user.role}
-                </p>
-              </div>
+            <div className="min-w-0 space-y-0.5">
+              <h1 className="sr-only">{title}</h1>
+              <BrandLogo showLine={false} />
+              <p className="truncate text-xs text-text-muted">
+                {user.full_name || user.username}
+              </p>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
