@@ -18,13 +18,12 @@ def test_unauthenticated_api_returns_401():
     assert res.status_code == 401
 
 
-def test_login_page_has_all_4_portals():
+def test_login_page_serves_anshinkan_spa():
     client = hms.app.test_client()
     res = client.get("/login")
     assert res.status_code == 200
     html = res.get_data(as_text=True)
-    for portal in ("Admin Portal", "Doctor Portal", "Patient Portal", "Receptionist Portal"):
-        assert portal in html
+    assert "Anshinkan" in html
     assert res.headers.get("X-Content-Type-Options") == "nosniff"
     assert res.headers.get("X-Frame-Options") == "DENY"
 

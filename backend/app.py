@@ -1880,6 +1880,20 @@ def admin_seed_demo():
                     ),
                 )
 
+        cur.execute("SELECT COUNT(*) AS cnt FROM external_records")
+        if cur.fetchone()["cnt"] == 0 and pat_ids.get("Aarav Rao"):
+            for ehosp, edate, edoc, etype, eamt, enotes in [
+                ("Apollo Diagnostics", yesterday_str, "Dr. Ramesh", "Lab Report", 650.00, "Lipid profile & ECG baseline"),
+                ("Care City Hospital", yesterday_str, "Dr. Kavita", "Receipt", 450.00, "Outpatient consultation receipt"),
+            ]:
+                cur.execute(
+                    """
+                    INSERT INTO external_records (patient_id, hospital_name, visit_date, doctor_name, record_type, amount_paid, notes)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (pat_ids["Aarav Rao"], ehosp, edate, edoc, etype, eamt, enotes),
+                )
+
     return jsonify({"message": "Loaded 12+ synthetic records across all portals and detailed audit logs."})
 
 
