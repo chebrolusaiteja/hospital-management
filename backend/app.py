@@ -1119,8 +1119,6 @@ def list_applications():
     rows = cur.fetchall()
     cur.close()
     conn.close()
-    if not q_raw:
-        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -1480,8 +1478,6 @@ def list_receptionists():
     rows = cur.fetchall()
     cur.close()
     conn.close()
-    if not q_raw:
-        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -1558,8 +1554,6 @@ def list_beds():
     rows = cur.fetchall()
     cur.close()
     conn.close()
-    if not q_raw:
-        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -2432,10 +2426,6 @@ def patients():
         return jsonify(row), 201
 
     q_raw = request.args.get('q', '').strip()
-    if not q_raw:
-        cached = cache_get("doctors:all", ttl=30)
-        if cached is not None:
-            return jsonify(cached)
     q = f"%{q_raw}%"
     limit = min(int(request.args.get("limit", 200)), 500)
     offset = max(int(request.args.get("offset", 0)), 0)
@@ -2448,8 +2438,6 @@ def patients():
     rows = cur.fetchall()
     cur.close()
     conn.close()
-    if not q_raw:
-        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
@@ -2496,21 +2484,19 @@ def patient_history(pid):
     rows = cur.fetchall()
     cur.close()
     conn.close()
-    if not q_raw:
-        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
 @app.route("/api/doctors", methods=["GET"])
 @login_required()
 def doctors():
-    conn = get_db()
-    cur = conn.cursor()
     q_raw = request.args.get('q', '').strip()
     if not q_raw:
         cached = cache_get("doctors:all", ttl=30)
         if cached is not None:
             return jsonify(cached)
+    conn = get_db()
+    cur = conn.cursor()
     q = f"%{q_raw}%"
     cur.execute("""
         SELECT d.*, u.id AS user_id, COALESCE(u.is_active, TRUE) AS is_active,
@@ -2625,10 +2611,6 @@ def appointments():
         return jsonify(row), 201
 
     q_raw = request.args.get('q', '').strip()
-    if not q_raw:
-        cached = cache_get("doctors:all", ttl=30)
-        if cached is not None:
-            return jsonify(cached)
     q = f"%{q_raw}%"
     today_only = request.args.get("today") == "true"
     limit = min(int(request.args.get("limit", 200)), 500)
@@ -2659,8 +2641,6 @@ def appointments():
     rows = cur.fetchall()
     cur.close()
     conn.close()
-    if not q_raw:
-        cache_set("doctors:all", rows)
     return jsonify(rows)
 
 
