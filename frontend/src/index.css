@@ -7,13 +7,13 @@
   --color-text-primary: #0C4A6E;
   --color-text-muted: #475569;
   --color-border: #BAE6FD;
-  --color-accent: #0284C7;
+  --color-accent: #0369A1;
   --color-on-accent: #FFFFFF;
-  --color-danger: #DC2626;
+  --color-danger: #B91C1C;
   --color-on-danger: #FFFFFF;
-  --color-success: #16A34A;
+  --color-success: #166534;
   --color-on-success: #FFFFFF;
-  --color-warning: #B45309;
+  --color-warning: #92400E;
   --color-bg-warning: #FEF3C7;
   --color-bg-danger: #FEE2E2;
   --color-bg-success: #DCFCE7;
@@ -74,6 +74,10 @@
     font-family: var(--font-heading);
     line-height: 1.2;
     letter-spacing: -0.02em;
+  }
+
+  p {
+    text-wrap: pretty;
   }
 
   *:focus-visible {
