@@ -2,10 +2,8 @@ import React, { useEffect, useState } from "react";
 import {
   BedDouble,
   CalendarOff,
-  ClipboardList,
   Download,
   Pill,
-  ShieldCheck,
   Stethoscope,
   UserCheck,
   Users,
@@ -73,7 +71,7 @@ interface PendingInvite {
 }
 
 export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => void }) {
-  const [tab, setTab] = useState("daily-logs");
+  const [tab, setTab] = useState("patients");
   const [dailyLogs, setDailyLogs] = useState<DailyLog[]>([]);
   const [appts, setAppts] = useState<Appointment[]>([]);
   const [apps, setApps] = useState<StaffApp[]>([]);
@@ -460,15 +458,13 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       onLogout={onLogout}
       toast={toast}
       navItems={[
-        { id: "daily-logs", label: "Daily Logs", icon: <ClipboardList className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
+        { id: "patients", label: "Patients", icon: <Users className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "approvals", label: "Staff Approvals", badge: apps.length, icon: <UserCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "leaves", label: "Leave Requests", badge: leaves.filter((l) => l.status === "Pending").length, icon: <CalendarOff className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "beds", label: "Beds & Wards", icon: <BedDouble className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "inventory", label: "Pharmacy Catalog", icon: <Pill className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "doctors", label: "Doctors", icon: <Stethoscope className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
-        { id: "patients", label: "Patients", icon: <Users className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
         { id: "receptionists", label: "Receptionists", icon: <UserCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
-        { id: "audit", label: "Audit Log", icon: <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" /> },
       ]}
     >
       {loading && <LoadingPanel />}
@@ -641,16 +637,18 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
             const avlCount = wardBeds.filter((b) => b.status === "Available").length;
             return (
               <Card key={wardName}>
-                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
+                  <div className="flex items-center gap-3">
                     <CardTitle>{wardName} Ward</CardTitle>
-                    <div className="mt-2 flex flex-wrap gap-2 tabular-num">
-                      <Badge variant="danger">Occupied: {occCount}</Badge>
-                      <Badge variant="warning">Cleaning: {clnCount}</Badge>
-                      <Badge variant="success">Available: {avlCount}</Badge>
-                    </div>
+                    <span className="text-xs text-text-muted tabular-num">
+                      {occCount} of {wardBeds.length} occupied ({wardBeds.length ? Math.round((occCount / wardBeds.length) * 100) : 0}%)
+                    </span>
                   </div>
-                  <RadialGauge value={occCount} max={wardBeds.length} label={`${wardName} occupancy`} />
+                  <div className="flex flex-wrap items-center gap-2 tabular-num">
+                    <Badge variant="danger">Occupied: {occCount}</Badge>
+                    <Badge variant="warning">Cleaning: {clnCount}</Badge>
+                    <Badge variant="success">Available: {avlCount}</Badge>
+                  </div>
                 </CardHeader>
                 <CardContent>
                   <Table>
@@ -725,11 +723,8 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
       {!loading && tab === "inventory" && (
         <div className="space-y-6 enter-panel">
           <Card>
-            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+            <CardHeader>
               <CardTitle>Available medicines &amp; lab catalog (INR)</CardTitle>
-              <Button type="button" variant="outline" size="sm" onClick={handleSeedDemo}>
-                Load Sample Medicines (12+)
-              </Button>
             </CardHeader>
             <CardContent>
               {catalog.length === 0 ? (
@@ -941,7 +936,7 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
           <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <CardTitle>Patients &amp; checkup history</CardTitle>
-              <CardDescription>Arrival date, attending doctor, doctor timings, and checkup status.</CardDescription>
+              <CardDescription>Patient details, disease, phone, arrival &amp; departed timings, attending doctor, and checkup status.</CardDescription>
             </div>
             <div className="flex flex-wrap items-end gap-2">
               <Button type="button" variant="outline" size="sm" asChild>
@@ -950,6 +945,13 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                   Patients CSV
                 </a>
               </Button>
+              <Button type="button" variant="outline" size="sm" asChild>
+                <a href="/api/admin/export/appointments">
+                  <Download className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                  Appointments CSV
+                </a>
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={handleEmailDailySummary}>Email Daily Summary</Button>
               <Button type="button" size="sm" onClick={handleSendReminders}>Send reminders</Button>
               <div className="space-y-1 sm:w-64">
                 <Label htmlFor="adm-pat-search">Search patient</Label>
@@ -968,7 +970,14 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
             ) : (
               <Table>
                 <TableHeader>
-                  <TableRow><TableHead>Patient</TableHead><TableHead>Came on</TableHead><TableHead>Doctor &amp; Timings</TableHead><TableHead>Checkup / Status</TableHead><TableHead>Action</TableHead></TableRow>
+                  <TableRow>
+                    <TableHead>Patient &amp; Phone</TableHead>
+                    <TableHead>Disease / Diagnosis</TableHead>
+                    <TableHead>Arrival &amp; Departed</TableHead>
+                    <TableHead>Doctor &amp; Timings</TableHead>
+                    <TableHead>Checkup Status</TableHead>
+                    <TableHead>Action</TableHead>
+                  </TableRow>
                 </TableHeader>
                 <TableBody>
                   {patients
@@ -980,25 +989,35 @@ export function AdminPortal({ user, onLogout }: { user: User; onLogout: () => vo
                     const latestAppt = appts.find((a) => a.patient_id === p.id);
                     const latestLog = dailyLogs.find((l) => l.patient_name === p.name);
                     const docObj = doctors.find((d) => d.id === latestAppt?.doctor_id || d.name === (latestAppt?.doctor_name || latestLog?.doctor_name));
-                    const arrived = latestLog
-                      ? `${latestLog.visit_date} ${latestLog.completed_time}`
-                      : latestAppt?.appointment_date || p.created_at?.slice(0, 10) || "Registered";
+                    const arrivalDate = latestAppt?.appointment_date || p.created_at?.slice(0, 10) || "—";
+                    const departedText = latestLog
+                      ? `${latestLog.visit_date} · ${latestLog.completed_time}`
+                      : latestAppt?.status === "Completed"
+                      ? `${latestAppt.appointment_date} · Completed`
+                      : "In care / Pending";
                     const docName = latestAppt?.doctor_name || latestLog?.doctor_name || "Pending assignment";
                     const docTiming = docObj ? `${docObj.shift_slot || "Morning (09:00-14:00)"}` : "—";
+                    const checkupStatus = latestAppt?.status || (latestLog ? "Completed" : "Registered");
                     return (
                       <TableRow key={p.id}>
                         <TableCell>
                           <p className="font-medium">{p.name}</p>
-                          <p className="text-xs text-text-muted">{p.age} yrs, {p.gender} · #{p.id}</p>
+                          <p className="text-xs text-text-muted">{p.age} yrs, {p.gender} · {p.phone || "No phone"}</p>
                         </TableCell>
-                        <TableCell className="tabular-num text-sm">{arrived}</TableCell>
+                        <TableCell>
+                          <p className="text-sm font-medium">{p.disease || "—"}</p>
+                          {latestLog?.diagnosis && <p className="text-xs text-text-muted">Dx: {latestLog.diagnosis}</p>}
+                        </TableCell>
+                        <TableCell className="tabular-num text-xs">
+                          <p><span className="text-text-muted">Arrived:</span> {arrivalDate}</p>
+                          <p className="mt-0.5"><span className="text-text-muted">Departed:</span> {departedText}</p>
+                        </TableCell>
                         <TableCell>
                           <p className="font-medium">{docName}</p>
                           <p className="text-xs text-text-muted">{docTiming}</p>
                         </TableCell>
                         <TableCell>
-                          <p className="text-sm">{latestLog?.diagnosis || latestAppt?.diagnosis || p.disease}</p>
-                          <StatusBadge status={latestAppt?.status || (latestLog ? "Completed" : "Registered")} />
+                          <StatusBadge status={checkupStatus} />
                         </TableCell>
                         <TableCell>
                           <Button type="button" size="sm" variant="destructive" onClick={() => setConfirmDelPat(p)}>Delete</Button>
