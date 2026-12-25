@@ -43,7 +43,7 @@ interface PortalShellProps {
 
 export function PortalShell({
   title,
-  user,
+  user: _user,
   navItems,
   activeTab,
   onTabChange,
@@ -79,12 +79,9 @@ export function PortalShell({
       <div className="min-h-screen bg-bg-default text-text-primary pb-20 lg:pb-0">
         <header className="sticky top-0 z-30 border-b border-border bg-bg-surface">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-            <div className="min-w-0 space-y-0.5">
+            <div className="min-w-0">
               <h1 className="sr-only">{title}</h1>
-              <BrandLogo showLine={false} />
-              <p className="truncate text-xs text-text-muted">
-                {user.full_name || user.username}
-              </p>
+              <BrandLogo showTagline={false} />
             </div>
 
             <div className="flex items-center gap-2 shrink-0">

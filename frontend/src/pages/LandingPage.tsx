@@ -44,7 +44,7 @@ export function LandingPage({ user, onNavigate }: LandingPageProps) {
     <div className="min-h-screen bg-bg-default text-text-primary">
       <header className="border-b border-border bg-bg-surface">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <BrandLogo subtitle="Clinical Operations & Triage" />
+          <BrandLogo />
 
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("/queue-display")}>

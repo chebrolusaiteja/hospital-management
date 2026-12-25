@@ -33,20 +33,24 @@ export function BrandMark({ className = "h-9 w-9" }: { className?: string }) {
 export function BrandLogo({
   subtitle,
   align = "start",
-  showLine = true,
+  showTagline = true,
 }: {
   subtitle?: string;
   align?: "start" | "center";
-  showLine?: boolean;
+  showTagline?: boolean;
 }) {
   return (
     <div className={`flex flex-col ${align === "center" ? "items-center" : "items-start"}`}>
       <span className="text-base font-medium uppercase tracking-[0.2em] text-text-primary">
         ANSHINKAN
       </span>
-      {showLine && <div className="mt-1 h-0.5 w-10 bg-text-primary" aria-hidden="true" />}
+      {showTagline && (
+        <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.22em] text-text-muted">
+          Calm Clinical Care
+        </span>
+      )}
       {subtitle && (
-        <span className="mt-1 text-xs text-text-muted">{subtitle}</span>
+        <span className="mt-0.5 text-xs text-text-muted">{subtitle}</span>
       )}
     </div>
   );
@@ -90,7 +94,9 @@ export function PreLandingIntro({ onComplete }: { onComplete: () => void }) {
         <span className="intro-wordmark text-2xl font-medium uppercase tracking-[0.22em] sm:text-3xl">
           ANSHINKAN
         </span>
-        <div className="intro-hairline mt-3 h-0.5 w-16 bg-text-primary" aria-hidden="true" />
+        <span className="intro-tagline mt-2.5 text-xs font-medium uppercase tracking-[0.26em] text-text-muted">
+          Calm Clinical Care
+        </span>
       </div>
 
       <Button
