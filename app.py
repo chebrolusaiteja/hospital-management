@@ -621,6 +621,8 @@ def register():
     full_name = d.get("full_name", "").strip()
     if role not in ("Patient", "Doctor", "Receptionist") or not username or not password or not full_name:
         return jsonify({"error": "Please fill all required fields"}), 400
+    if role == "Patient" and (not email or "@" not in email):
+        return jsonify({"error": "A valid email address is required for patient registration"}), 400
 
     conn = get_db()
     cur = conn.cursor()

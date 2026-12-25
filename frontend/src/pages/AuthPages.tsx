@@ -328,7 +328,9 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
               )}
 
               <div className="space-y-1.5">
-                <Label htmlFor="reg-email">Email address</Label>
+                <Label htmlFor="reg-email">
+                  {role === "Patient" ? "Email address (used to sign in)" : "Email address"}
+                </Label>
                 <Input id="reg-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
               </div>
 
