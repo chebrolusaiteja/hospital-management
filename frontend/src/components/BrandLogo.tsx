@@ -33,22 +33,15 @@ export function BrandMark({ className = "h-9 w-9" }: { className?: string }) {
 export function BrandLogo({
   subtitle,
   align = "start",
-  showTagline = true,
 }: {
   subtitle?: string;
   align?: "start" | "center";
-  showTagline?: boolean;
 }) {
   return (
     <div className={`flex flex-col ${align === "center" ? "items-center" : "items-start"}`}>
-      <span className="text-base font-medium uppercase tracking-[0.2em] text-text-primary">
+      <span className="text-lg font-bold uppercase tracking-tight text-text-primary">
         ANSHINKAN
       </span>
-      {showTagline && (
-        <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.22em] text-text-muted">
-          Calm Clinical Care
-        </span>
-      )}
       {subtitle && (
         <span className="mt-0.5 text-xs text-text-muted">{subtitle}</span>
       )}
@@ -91,11 +84,8 @@ export function PreLandingIntro({ onComplete }: { onComplete: () => void }) {
       }`}
     >
       <div className="flex flex-col items-center px-6 text-center">
-        <span className="intro-wordmark text-2xl font-medium uppercase tracking-[0.22em] sm:text-3xl">
+        <span className="intro-wordmark text-3xl font-bold uppercase tracking-tight sm:text-4xl">
           ANSHINKAN
-        </span>
-        <span className="intro-tagline mt-2.5 text-xs font-medium uppercase tracking-[0.26em] text-text-muted">
-          Calm Clinical Care
         </span>
       </div>
 

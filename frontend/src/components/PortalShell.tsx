@@ -81,7 +81,7 @@ export function PortalShell({
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
             <div className="min-w-0">
               <h1 className="sr-only">{title}</h1>
-              <BrandLogo showTagline={false} />
+              <BrandLogo />
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
