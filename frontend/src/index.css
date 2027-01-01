@@ -173,7 +173,7 @@
 }
 
 .intro-progress-bar {
-  animation: intro-progress 10600ms linear 200ms both;
+  animation: intro-progress 1800ms linear 100ms both;
 }
 
 @keyframes orbital-spin {

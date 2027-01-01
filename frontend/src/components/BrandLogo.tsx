@@ -69,7 +69,7 @@ export function PreLandingIntro({ onComplete }: { onComplete: () => void }) {
     const prefersReduced =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const holdMs = prefersReduced ? 1500 : 11000;
+    const holdMs = prefersReduced ? 300 : 2000;
     const timer = window.setTimeout(finish, holdMs);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
