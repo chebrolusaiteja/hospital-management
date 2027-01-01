@@ -136,9 +136,9 @@ export function LoginPage({
   }
 
   return (
-    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+    <main className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-md space-y-6">
-        <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("/")}>
+        <Button type="button" variant="link" size="sm" className="text-text-muted hover:text-text-primary" onClick={() => onNavigate("/")}>
           <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           Back to home
         </Button>
@@ -324,7 +324,7 @@ export function LoginPage({
           </CardContent>
         </Card>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -377,9 +377,9 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
   }
 
   return (
-    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+    <main className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-lg space-y-6">
-        <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("/login")}>
+        <Button type="button" variant="link" size="sm" className="text-text-muted hover:text-text-primary" onClick={() => onNavigate("/login")}>
           <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           Back to sign in
         </Button>
@@ -500,7 +500,7 @@ export function RegisterPage({ onNavigate }: { onNavigate: (path: string) => voi
           </CardContent>
         </Card>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -529,7 +529,7 @@ export function ResetPasswordPage({ token, onNavigate }: { token: string; onNavi
   }
 
   return (
-    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+    <main className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-md space-y-6">
         <Card>
           <CardHeader>
@@ -569,7 +569,7 @@ export function ResetPasswordPage({ token, onNavigate }: { token: string; onNavi
           </CardContent>
         </Card>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -606,7 +606,7 @@ export function DoctorInvitePage({
   }
 
   return (
-    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+    <main className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-md space-y-6">
         <Card>
           <CardHeader>
@@ -659,15 +659,15 @@ export function DoctorInvitePage({
           </CardContent>
         </Card>
       </div>
-    </div>
+    </main>
   );
 }
 
 export function LegalPage({ kind, onNavigate }: { kind: "privacy" | "terms"; onNavigate: (path: string) => void }) {
   return (
-    <div className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
+    <main className="min-h-screen bg-bg-default px-4 py-8 sm:px-6">
       <div className="mx-auto max-w-3xl space-y-6">
-        <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate("/")}>
+        <Button type="button" variant="link" size="sm" className="text-text-muted hover:text-text-primary" onClick={() => onNavigate("/")}>
           <ArrowLeft className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           Back to home
         </Button>
@@ -690,6 +690,6 @@ export function LegalPage({ kind, onNavigate }: { kind: "privacy" | "terms"; onN
           </CardContent>
         </Card>
       </div>
-    </div>
+    </main>
   );
 }

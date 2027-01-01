@@ -46,25 +46,32 @@ export function LandingPage({ user, onNavigate }: LandingPageProps) {
   return (
     <div className="flex min-h-screen flex-col bg-bg-default text-text-primary">
       <header className="border-b border-border bg-bg-surface">
-        <div className="flex w-full items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
+        <div className="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-4 lg:px-8">
           <BrandLogo />
 
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("/queue-display")}>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label="Waiting Hall Display"
+              className="px-2.5 sm:px-3"
+              onClick={() => onNavigate("/queue-display")}
+            >
               <Tv className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               <span className="hidden sm:inline">Waiting Hall Display</span>
             </Button>
             {user ? (
-              <Button type="button" size="sm" onClick={() => onNavigate(portalPath)}>
+              <Button type="button" size="sm" className="px-2.5 sm:px-3" onClick={() => onNavigate(portalPath)}>
                 Open {user.role} Portal
                 <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               </Button>
             ) : (
               <>
-                <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("/login")}>
+                <Button type="button" variant="outline" size="sm" className="px-2.5 sm:px-3" onClick={() => onNavigate("/login")}>
                   Sign in
                 </Button>
-                <Button type="button" size="sm" onClick={() => onNavigate("/register")}>
+                <Button type="button" size="sm" className="px-2.5 sm:px-3" onClick={() => onNavigate("/register")}>
                   Create account
                 </Button>
               </>

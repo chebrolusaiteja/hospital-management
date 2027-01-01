@@ -72,12 +72,14 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
             </div>
             <div>
               <h1 className="text-2xl font-bold tracking-tight">Live Waiting Hall Display</h1>
-              <p className="text-xs text-text-muted">Auto-refreshes every 10 seconds</p>
+              <p className="flex items-center gap-1.5 text-xs text-text-muted">
+                <SyncCountdownRing cycleKey={syncCycle} />
+                <span>Live queue sync</span>
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={load}>
-              <SyncCountdownRing cycleKey={syncCycle} />
               <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               Refresh
             </Button>
@@ -87,6 +89,8 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
             </Button>
           </div>
         </header>
+
+        <main className="space-y-6">
 
         {loading && <LoadingPanel />}
         {error && <ErrorRetryState message={error} onRetry={load} />}
@@ -164,6 +168,7 @@ export function QueueDisplayPage({ onNavigate }: { onNavigate: (path: string) =>
             </Card>
           </div>
         )}
+        </main>
       </div>
     </div>
   );

@@ -23,6 +23,12 @@ const buttonVariants = cva(
         icon: "min-h-11 min-w-11 p-2",
       },
     },
+    compoundVariants: [
+      {
+        variant: "link",
+        className: "min-h-0 px-0 py-0",
+      },
+    ],
     defaultVariants: {
       variant: "default",
       size: "default",
